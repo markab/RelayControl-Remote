@@ -167,7 +167,41 @@ static void test_both() {
     lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(1000);
 }
 
+// The ring at 27 points from its left end round to its right, as the panel shows it without
+// a full redraw: '#' filled, '-' not.
+static std::string ring() {
+    std::string r;
+    for (int i = 0; i < 27; i++) {
+        double a = (140 + i * 10) * 3.14159265 / 180;
+        uint32_t v = lv_color_to32(screen[(int)(233 + 216 * sin(a)) * LCD_WIDTH + (int)(233 + 216 * cos(a))]);
+        r += (v >> 8 & 255) > 100 ? '#' : '-';
+    }
+    return r;
+}
+
+// Held, the ring starts empty and fills from one end: the left (clockwise) or the right.
+static void check_ring(bool fromLeft) {
+    for (int again = 0; again < 2; again++) {
+        size_t before = 0;
+        press(BX, BY);
+        for (int tenth = 1; tenth <= 9; tenth++) {
+            run(100);
+            std::string r = ring();
+            size_t n = (size_t)std::count(r.begin(), r.end(), '#');
+            std::string want = fromLeft ? std::string(n, '#') + std::string(27 - n, '-') : std::string(27 - n, '-') + std::string(n, '#');
+            CHECK(r == want && n > before && n <= (size_t)(3 * tenth + 2));
+            before = n;
+        }
+        lift(); run(500);
+        CHECK(sent.empty());
+    }
+}
+
 static void test_gestures() {
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000);
+    check_ring(true);
+    set(0, LINK_OK, RC_DOOR_OPEN, 100); run(1000);
+    check_ring(false);
     set(0, LINK_OK, RC_DOOR_CLOSED, 0);
     run(1000);
     tap(BX, BY);

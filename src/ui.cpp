@@ -220,9 +220,9 @@ static uint32_t movedAt[DOOR_COUNT];   // when it was last told to open or close
 static void hold_show(DoorPage &p) {
     bool opening = p.holdCmd == RC_CMD_OPEN;
     show(p.holdRing, p.hold.percent() > 0);
-    // Open fills clockwise, Close the other way. (LVGL's reverse mode is full at 0.)
+    // Both start empty: Open fills clockwise, Close anticlockwise.
     lv_arc_set_mode(p.holdRing, opening ? LV_ARC_MODE_NORMAL : LV_ARC_MODE_REVERSE);
-    lv_arc_set_value(p.holdRing, opening ? p.hold.percent() : 100 - p.hold.percent());
+    lv_arc_set_value(p.holdRing, p.hold.percent());
     lv_obj_set_style_arc_color(p.holdRing, opening ? COL_WARN : COL_OK, LV_PART_INDICATOR);
     set_text(p.openText, p.hold.active && opening ? "Keep holding" : "Hold to open");
     set_text(p.closeText, p.hold.active && !opening ? "Keep holding" : "Hold to close");
