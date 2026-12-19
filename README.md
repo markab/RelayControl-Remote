@@ -16,7 +16,7 @@ Each controller needs RelayControl 0.1.3 or later.
 
 One page per door. Swipe sideways for the other door. Double-click BOOT, the small button, for the Settings, Sound, Wi‑Fi, Battery and Device pages; press it once to go back. Swiping never moves between doors and settings.
 
-- **Open** and **Close:** press and hold for a second, until the ring around the edge fills. Letting go, sliding off or swiping cancels it.
+- **Open** and **Close:** press and hold for a second, until the ring around the edge fills: clockwise to open, anticlockwise to close. Letting go, sliding off or swiping cancels it.
 - **Stop:** a tap.
 - **The picture** shows how far open the door is.
 - **Can't reach:** the last known state is shown greyed, and Open and Close are not offered. Stop stays for up to 30 seconds if the door was last seen moving.

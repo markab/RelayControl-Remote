@@ -201,6 +201,7 @@ int main(int argc, char **argv) {
     set(0, LINK_OK, RC_DOOR_CLOSED, 0);
     set(1, LINK_OK, RC_DOOR_OPENING, 42);
     ui_init();
+    CHECK(!ui_in_settings());   // just started: no page chosen or swiped to yet
     test_pages();
     test_gestures();
 

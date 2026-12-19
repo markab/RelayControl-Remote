@@ -208,7 +208,9 @@ static const uint32_t BUTTON_SETTLE_MS = 600;
 static void hold_show(DoorPage &p) {
     bool opening = p.holdCmd == RC_CMD_OPEN;
     show(p.holdRing, p.hold.percent() > 0);
-    lv_arc_set_value(p.holdRing, p.hold.percent());
+    // Open fills clockwise, Close the other way. (LVGL's reverse mode is full at 0.)
+    lv_arc_set_mode(p.holdRing, opening ? LV_ARC_MODE_NORMAL : LV_ARC_MODE_REVERSE);
+    lv_arc_set_value(p.holdRing, opening ? p.hold.percent() : 100 - p.hold.percent());
     lv_obj_set_style_arc_color(p.holdRing, opening ? COL_WARN : COL_OK, LV_PART_INDICATOR);
     set_text(p.openText, p.hold.active && opening ? "Keep holding" : "Hold to open");
     set_text(p.closeText, p.hold.active && !opening ? "Keep holding" : "Hold to close");
@@ -716,6 +718,8 @@ void ui_init() {
         lv_coord_t x = lv_obj_get_x(lv_tileview_get_tile_act(tv)) / LCD_WIDTH;
         if (x < DOOR_COUNT) lastDoor = x;
     }, LV_EVENT_VALUE_CHANGED, NULL);
+
+    ui_show_last_door();   // LVGL has no current page, and no swipe limits, until one is set
 
     build_setup_layer();
 
