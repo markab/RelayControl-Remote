@@ -9,6 +9,7 @@ struct Settings {
     bool soundOn;
     uint8_t volume;         // 0-100, 5% steps
     uint16_t dimSecs;       // idle seconds before dimming (USB) or screen off (battery); 0 = never
+    uint16_t offMins;       // idle minutes before powering off (battery only); 0 = never
 };
 
 extern Settings settings;

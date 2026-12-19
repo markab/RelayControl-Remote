@@ -16,6 +16,7 @@
 #include <driver/gpio.h>
 #include "board.h"
 #include "settings.h"
+#include "auto_off.h"
 #include "power.h"
 #include "display.h"
 #include "net.h"
@@ -28,6 +29,7 @@ static const uint32_t BOOT_HOLD_MS = 3000;
 
 static bool dimmed = false;
 static uint32_t lowBattSince = 0;
+static AutoOff autoOff;
 
 // PWR hold-to-power-off animation state
 static const uint32_t PWR_LONG_MS = 2000;   // matches the PMU IRQ level time
@@ -81,6 +83,7 @@ static void shutdown_now() {
 
 static void handle_power_events() {
     uint8_t ev = power_poll_events();
+    if (ev) autoOff.used(millis());
     bool abortedHold = false;
     if ((ev & PWR_EVT_KEY_DOWN) && !(ev & PWR_EVT_KEY_UP)) keyDownAt = millis();
     if (ev & PWR_EVT_KEY_UP) {
@@ -109,6 +112,7 @@ static void handle_boot_button() {
     static bool holdFired = false;
     bool down = digitalRead(BTN_BOOT) == LOW;
     uint32_t now = millis();
+    if (down) autoOff.used(now);
 
     if (down && !downAt) {
         downAt = now;
@@ -130,7 +134,7 @@ static void handle_boot_button() {
 }
 
 static void handle_idle(const BatteryInfo &b) {
-    if (!display_is_awake() || settings.dimSecs == 0) return;
+    if (!display_is_awake()) return;
     // Keep the screen on while the setup screens are up.
     if (net_status().mode == NET_AP_PORTAL) return;
 
@@ -138,6 +142,8 @@ static void handle_idle(const BatteryInfo &b) {
     static uint32_t lastMoving = 0;
     for (int i = 0; i < DOOR_COUNT; i++)
         if (door_is_moving(doors_get(i).snap)) lastMoving = millis();
+    if (lastMoving) autoOff.used(lastMoving);
+    if (settings.dimSecs == 0) return;
     uint32_t idle = min<uint32_t>(millis() - display_last_touch_ms(), millis() - lastMoving);
     uint32_t limit = settings.dimSecs * 1000UL;
     if (b.vbus) {
@@ -156,6 +162,17 @@ static void handle_idle(const BatteryInfo &b) {
     } else if (idle >= limit) {
         screen_off();
     }
+}
+
+// Runs with the screen on or off. Silent: nobody is there to see or hear it.
+static void handle_auto_off() {
+    uint32_t now = millis();
+    // On USB there is no battery to save, and someone on the setup page is using the remote.
+    if (power_battery().vbus || WiFi.softAPgetStationNum() > 0) autoOff.used(now);
+    autoOff.used(display_last_touch_ms());
+    if (!autoOff.due(now, settings.offMins)) return;
+    Serial.println("[power] not used for a while: off");
+    power_off();
 }
 
 static void handle_low_battery(const BatteryInfo &b) {
@@ -204,6 +221,7 @@ void loop() {
     net_loop();
     handle_power_events();
     handle_boot_button();
+    handle_auto_off();
 
     uint32_t now = millis();
     if (now - lastBatt >= 5000) {

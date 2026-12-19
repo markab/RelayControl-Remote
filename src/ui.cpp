@@ -33,7 +33,7 @@ static String wifiListCurrent;
 static lv_obj_t *armedBtn = nullptr;     // first tap arms a delete, second confirms
 static lv_timer_t *disarmTimer = nullptr;
 static lv_obj_t *swSound, *sldVol, *lblVol;
-static lv_obj_t *sldBright, *lblBright, *sldDimLevel, *lblDimLevel, *sldDim, *lblDim;
+static lv_obj_t *sldBright, *lblBright, *sldDimLevel, *lblDimLevel, *sldDim, *sldOff, *lblOff, *lblDim;
 
 // Overlays
 static lv_obj_t *setupLayer, *setupTitle, *setupBody, *setupQr;
@@ -117,6 +117,9 @@ static const char *battery_symbol(const BatteryInfo &b) {
 // Auto-dim slider steps, in seconds (0 = never).
 static const uint16_t DIM_STEPS[] = {0, 15, 30, 60, 120, 300, 600, 1800};
 static const int N_DIM_STEPS = sizeof(DIM_STEPS) / sizeof(DIM_STEPS[0]);
+// Power-off slider steps, in minutes (0 = never).
+static const uint16_t OFF_STEPS[] = {0, 5, 10, 15, 30, 60, 120, 240};
+static const int N_OFF_STEPS = sizeof(OFF_STEPS) / sizeof(OFF_STEPS[0]);
 
 static String fmt_dim(uint16_t secs) {
     if (secs == 0) return "Never";
@@ -444,6 +447,15 @@ static void dim_cb(lv_event_t *e) {
     if (lv_event_get_code(e) == LV_EVENT_RELEASED) settings_save();
 }
 
+static void off_cb(lv_event_t *e) {
+    uint16_t mins = OFF_STEPS[lv_slider_get_value(sldOff)];
+    if (mins == 0) lv_label_set_text(lblOff, "Power off  never");
+    else if (mins < 60) lv_label_set_text_fmt(lblOff, "Power off  %d min", mins);
+    else lv_label_set_text_fmt(lblOff, "Power off  %d h", mins / 60);
+    settings.offMins = mins;
+    if (lv_event_get_code(e) == LV_EVENT_RELEASED) settings_save();
+}
+
 static lv_obj_t *make_slider(lv_obj_t *parent, lv_coord_t y, lv_color_t color) {
     lv_obj_t *s = lv_slider_create(parent);
     lv_obj_set_size(s, 300, 14);
@@ -460,19 +472,19 @@ static lv_obj_t *make_slider(lv_obj_t *parent, lv_coord_t y, lv_color_t color) {
 static void build_settings(lv_obj_t *t) {
     lv_obj_t *cap = make_label(t, &lv_font_montserrat_16, COL_MUTED);
     lv_label_set_text(cap, "SETTINGS");
-    lv_obj_align(cap, LV_ALIGN_TOP_MID, 0, 58);
+    lv_obj_align(cap, LV_ALIGN_TOP_MID, 0, 46);
 
     lblBright = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_align(lblBright, LV_ALIGN_CENTER, 0, -118);
-    sldBright = make_slider(t, -84, COL_ACCENT);
+    lv_obj_align(lblBright, LV_ALIGN_CENTER, 0, -133);
+    sldBright = make_slider(t, -103, COL_ACCENT);
     lv_slider_set_range(sldBright, 1, BRIGHT_STEPS);
     lv_slider_set_value(sldBright, level_to_step(settings.brightness), LV_ANIM_OFF);
     lv_obj_add_event_cb(sldBright, bright_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(sldBright, bright_cb, LV_EVENT_RELEASED, NULL);
 
     lblDimLevel = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_align(lblDimLevel, LV_ALIGN_CENTER, 0, -34);
-    sldDimLevel = make_slider(t, 0, COL_MUTED);
+    lv_obj_align(lblDimLevel, LV_ALIGN_CENTER, 0, -67);
+    sldDimLevel = make_slider(t, -37, COL_MUTED);
     lv_slider_set_range(sldDimLevel, 1, BRIGHT_STEPS);
     lv_slider_set_value(sldDimLevel, level_to_step(settings.dimBrightness), LV_ANIM_OFF);
     lv_obj_add_event_cb(sldDimLevel, dim_level_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -480,8 +492,8 @@ static void build_settings(lv_obj_t *t) {
     lv_obj_add_event_cb(sldDimLevel, dim_level_cb, LV_EVENT_RELEASED, NULL);
 
     lblDim = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_align(lblDim, LV_ALIGN_CENTER, 0, 50);
-    sldDim = make_slider(t, 84, COL_SOFT);
+    lv_obj_align(lblDim, LV_ALIGN_CENTER, 0, -1);
+    sldDim = make_slider(t, 29, COL_SOFT);
     lv_slider_set_range(sldDim, 0, N_DIM_STEPS - 1);
     int idx = 0;
     for (int i = 0; i < N_DIM_STEPS; i++)
@@ -490,14 +502,26 @@ static void build_settings(lv_obj_t *t) {
     lv_obj_add_event_cb(sldDim, dim_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(sldDim, dim_cb, LV_EVENT_RELEASED, NULL);
 
+    lblOff = make_label(t, &lv_font_montserrat_20, COL_TEXT);
+    lv_obj_align(lblOff, LV_ALIGN_CENTER, 0, 65);
+    sldOff = make_slider(t, 95, COL_SOFT);
+    lv_slider_set_range(sldOff, 0, N_OFF_STEPS - 1);
+    idx = 0;
+    for (int i = 0; i < N_OFF_STEPS; i++)
+        if (OFF_STEPS[i] <= settings.offMins) idx = i;
+    lv_slider_set_value(sldOff, idx, LV_ANIM_OFF);
+    lv_obj_add_event_cb(sldOff, off_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(sldOff, off_cb, LV_EVENT_RELEASED, NULL);
+
     lv_obj_t *hint = make_label(t, &lv_font_montserrat_14, COL_MUTED);
-    lv_label_set_text(hint, "Idle on USB: dims\nIdle on battery: screen off");
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -56);
+    lv_label_set_text(hint, "On battery: auto-dim turns the\nscreen off. On USB: stays on");
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -50);
 
     // Populate the labels (dim-level first: its handler must not leave the panel dimmed).
     lv_event_send(sldDimLevel, LV_EVENT_VALUE_CHANGED, NULL);
     lv_event_send(sldBright, LV_EVENT_VALUE_CHANGED, NULL);
     lv_event_send(sldDim, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_event_send(sldOff, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
 static void set_trash_label(lv_obj_t *btn, bool armed) {

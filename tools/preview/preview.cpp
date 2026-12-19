@@ -20,7 +20,7 @@ static DoorInfo door[DOOR_COUNT];
 static std::vector<std::pair<int, rc_door_cmd_t>> sent;
 
 EspShim ESP;
-Settings settings = {"GMT0", 180, 25, true, 60, 30};
+Settings settings = {"GMT0", 180, 25, true, 60, 30, 30};
 uint32_t millis() { return now_ms; }
 extern "C" uint32_t preview_tick(void) { return now_ms; }
 void delay(uint32_t ms) { now_ms += ms; }

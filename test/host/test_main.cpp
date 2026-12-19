@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "auto_off.h"
 #include "cJSON.h"
 #include "door_view.h"
 #include "hold.h"
@@ -321,6 +322,19 @@ static void test_hold() {
     CHECK(!Hold().still_down(5000));
 }
 
+static void test_auto_off() {
+    AutoOff a;
+    uint32_t t = UINT32_MAX - 60000;   // across millis() wrapping round
+    a.lastUse = t - 1000;
+    a.used(t);
+    a.used(t - 500);                   // an older time doesn't undo a newer one
+    CHECK(!a.due(t + 5 * 60000 - 1, 5) && a.due(t + 5 * 60000, 5));
+    CHECK(!a.due(t + 240 * 60000 - 1, 240) && a.due(t + 240 * 60000, 240));
+    CHECK(!a.due(t + 1000 * 60000, 0));   // never
+    a.used(t + 4 * 60000);
+    CHECK(!a.due(t + 5 * 60000, 5));
+}
+
 static DoorSnapshot snap(DoorLink link, rc_door_state_t st, int pos, uint32_t age = 0) {
     DoorSnapshot s = {};
     s.link = link;
@@ -373,6 +387,7 @@ int main() {
     test_http_parse();
     test_http_socket();
     test_hold();
+    test_auto_off();
     test_view();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;

@@ -12,6 +12,7 @@ void settings_load() {
     settings.brightness = p.getUChar("bright", 180);
     settings.dimBrightness = p.getUChar("dimbr", 25);
     settings.dimSecs = p.getUShort("dim", 30);
+    settings.offMins = p.getUShort("off", 30);
     settings.soundOn = p.getBool("snd", true);
     settings.volume = p.getUChar("vol", 60);
     p.end();
@@ -26,6 +27,7 @@ void settings_save() {
     p.putUChar("bright", settings.brightness);
     p.putUChar("dimbr", settings.dimBrightness);
     p.putUShort("dim", settings.dimSecs);
+    p.putUShort("off", settings.offMins);
     p.putBool("snd", settings.soundOn);
     p.putUChar("vol", settings.volume);
     p.end();

@@ -31,6 +31,8 @@ One page per door. Swipe sideways for the other door, then Settings, Sound, Wi�
 
 On battery, the screen goes off when idle and Wi‑Fi goes with it. After waking, the buttons appear once the remote has rejoined Wi‑Fi and heard from the door. On USB it dims instead and stays connected.
 
+On battery it also powers off after 30 minutes without use; press PWR to start it again. Change the time, or turn this off, with **Power off** on the Settings page.
+
 ## Build and flash
 
 Needs [PlatformIO](https://platformio.org/install/cli).
