@@ -1,0 +1,22 @@
+# ESP-IDF build output
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dist/
+
+# Host tests
+test/host/build/
+
+# Signing keys and secrets: never commit
+*.pem
+*.key
+secrets/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Node (simulator, tools)
+node_modules/
