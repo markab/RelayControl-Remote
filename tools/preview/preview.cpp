@@ -1,0 +1,184 @@
+// Runs the remote's real screens (src/ui.cpp, src/door_view.cpp) on a computer with made-up
+// doors and a made-up finger: checks the press-and-hold and tap rules, and saves pictures.
+// `make -C tools/preview`. Time here is simulated, so it runs as fast as it can.
+#include <lvgl.h>
+#include <stdlib.h>
+#include <vector>
+
+#include "board.h"
+#include "display.h"
+#include "settings.h"
+#include "sound.h"
+#include "ui.h"
+
+// ---- what ui.cpp uses from the rest of the firmware
+static uint32_t now_ms = 1000;
+static lv_point_t finger;
+static bool finger_down;
+static int stall_ms;                 // the next reading comes this much later, as if the loop had hung
+static DoorInfo door[DOOR_COUNT];
+static std::vector<std::pair<int, rc_door_cmd_t>> sent;
+
+EspShim ESP;
+Settings settings = {"GMT0", 180, 25, true, 60, 30};
+uint32_t millis() { return now_ms; }
+extern "C" uint32_t preview_tick(void) { return now_ms; }
+void delay(uint32_t ms) { now_ms += ms; }
+void settings_save() {}
+void display_set_brightness(uint8_t) {}
+void sound_play(Sound) {}
+DoorInfo doors_get(int i) { return door[i]; }
+void doors_command(int i, rc_door_cmd_t c) { sent.push_back({i, c}); }
+std::vector<String> net_saved_ssids() { return {"HomeWiFi", "Garage"}; }
+uint32_t net_saved_version() { return 1; }
+void net_forget(const String &) {}
+
+// ---- a display that is just memory
+static lv_color_t screen[LCD_WIDTH * LCD_HEIGHT];
+static void flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *px) {
+    for (int y = a->y1; y <= a->y2; y++)
+        for (int x = a->x1; x <= a->x2; x++) screen[y * LCD_WIDTH + x] = *px++;
+    lv_disp_flush_ready(d);
+}
+static void read_finger(lv_indev_drv_t *, lv_indev_data_t *data) {
+    data->point = finger;
+    data->state = finger_down ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+}
+
+static BatteryInfo battery = {true, false, false, false, 78, 3981, 0, 3962, 36.5f, "Not charging"};
+static NetStatus net;
+
+static void run(uint32_t ms) {
+    for (uint32_t end = now_ms + ms; (int32_t)(end - now_ms) > 0;) {
+        now_ms += 5 + stall_ms;
+        stall_ms = 0;
+        ui_update(battery, net);
+        lv_timer_handler();
+    }
+}
+
+static std::string outDir;
+static void save(const char *name) {
+    lv_obj_invalidate(lv_scr_act());
+    run(60);
+    FILE *f = fopen((outDir + "/" + name + ".ppm").c_str(), "wb");
+    if (!f) { perror(name); exit(1); }
+    fprintf(f, "P6 %d %d 255\n", LCD_WIDTH, LCD_HEIGHT);
+    for (lv_color_t c : screen) {
+        uint32_t v = lv_color_to32(c);
+        fputc(v >> 16 & 255, f); fputc(v >> 8 & 255, f); fputc(v & 255, f);
+    }
+    fclose(f);
+}
+
+static int failures;
+#define CHECK(x) ((x) ? (void)0 : (void)(failures++, printf("FAIL line %d: %s\n", __LINE__, #x)))
+
+static void set(int i, DoorLink link, rc_door_state_t st, int pos, bool known = true, uint32_t age = 0) {
+    DoorInfo &d = door[i];
+    d.snap.link = link;
+    d.snap.known = known;
+    d.snap.ageMs = age;
+    d.snap.status.enabled = true;
+    d.snap.status.state = st;
+    d.snap.status.position = pos;
+    d.snap.status.obstruction = false;
+}
+static void press(int x, int y) { finger = {(lv_coord_t)x, (lv_coord_t)y}; finger_down = true; }
+static void lift() { finger_down = false; run(60); }
+static void tap(int x, int y) { press(x, y); run(80); lift(); }
+
+static const int BX = 233, BY = 233 + 84;   // the middle of the button
+
+static void test_gestures() {
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0);
+    run(1000);
+    tap(BX, BY);
+    CHECK(sent.empty());                       // a tap doesn't open
+    press(BX, BY); run(800); lift(); run(500);
+    CHECK(sent.empty());                       // nor does letting go early
+    press(BX, BY); run(700);
+    finger.y = 120; run(800); lift();
+    CHECK(sent.empty());                       // nor sliding off
+    press(BX, BY); run(500);
+    for (int x = BX; x > 60; x -= 8) { finger.x = (lv_coord_t)x; run(10); }
+    run(800); lift(); run(800);
+    CHECK(sent.empty());                       // nor a swipe that began on the button
+    ui_show_last_door(); run(300);
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(700);
+    press(BX, BY); run(300);
+    stall_ms = 3000; run(20); lift();
+    CHECK(sent.empty());                       // nor the loop hanging part-way
+    press(BX, BY); run(400);
+    set(0, LINK_UNREACHABLE, RC_DOOR_CLOSED, 0); run(900); lift();
+    CHECK(sent.empty());                       // nor losing the controller part-way
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000);
+    press(BX, BY); run(600); save("holding"); run(2500); lift();
+    CHECK(sent.size() == 1 && sent[0].first == 0 && sent[0].second == RC_CMD_OPEN);   // once, however long
+    sent.clear();
+
+    set(0, LINK_OK, RC_DOOR_OPENING, 60); run(1000);
+    tap(BX, BY);
+    CHECK(sent.size() == 1 && sent[0].second == RC_CMD_STOP);
+    sent.clear();
+    set(0, LINK_OK, RC_DOOR_OPEN, 100); run(100);
+    tap(BX, BY);
+    CHECK(sent.empty());                       // meant for the Stop that was just there
+    press(BX, BY); run(40);
+    lift();
+    run(700);
+    tap(BX, BY);
+    CHECK(sent.size() == 1 && sent[0].second == RC_CMD_CLOSE);
+    sent.clear();
+    set(0, LINK_OK, RC_DOOR_OPENING, 98); run(1000);
+    press(BX, BY); run(40);
+    set(0, LINK_OK, RC_DOOR_OPEN, 100); run(40); lift(); run(700);
+    CHECK(sent.empty());                       // Stop pressed as it finished: not a Close
+}
+
+int main(int argc, char **argv) {
+    outDir = argc > 1 ? argv[1] : ".";
+    net.mode = NET_CONNECTED;
+    net.ssid = "HomeWiFi"; net.ip = "192.168.1.42"; net.rssi = -58; net.saved = 2;
+    net.apName = "Door-Remote-0F35"; net.apPassword = "k7mq2xw9pd"; net.apIp = "172.31.71.1";
+    strcpy(door[0].name, "Left Garage"); strcpy(door[1].name, "Right Garage");
+
+    lv_init();
+    static lv_color_t buf[LCD_WIDTH * 80];
+    static lv_disp_draw_buf_t db;
+    lv_disp_draw_buf_init(&db, buf, nullptr, LCD_WIDTH * 80);
+    static lv_disp_drv_t dd;
+    lv_disp_drv_init(&dd);
+    dd.hor_res = LCD_WIDTH; dd.ver_res = LCD_HEIGHT; dd.flush_cb = flush; dd.draw_buf = &db;
+    lv_disp_drv_register(&dd);
+    static lv_indev_drv_t id;
+    lv_indev_drv_init(&id);
+    id.type = LV_INDEV_TYPE_POINTER; id.read_cb = read_finger;
+    lv_indev_drv_register(&id);
+
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0);
+    set(1, LINK_OK, RC_DOOR_OPENING, 42);
+    ui_init();
+    test_gestures();
+
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");
+    set(0, LINK_OK, RC_DOOR_OPENING, 42); run(1000); save("opening");
+    set(0, LINK_OK, RC_DOOR_OPEN, 100); run(1000); save("open");
+    set(0, LINK_OK, RC_DOOR_STOPPED, 65); run(1000); save("stopped");
+    set(0, LINK_OK, RC_DOOR_OPENING, 30); door[0].snap.status.obstruction = true; run(1000); save("obstruction");
+    set(0, LINK_OK, RC_DOOR_OPEN, 100); run(1000);
+    set(0, LINK_UNREACHABLE, RC_DOOR_OPEN, 100, true, 60000); run(1000); save("unreachable");
+    set(0, LINK_KEY_REJECTED, RC_DOOR_OPEN, 100, true, 60000); run(1000); save("rejected");
+    set(0, LINK_UNSUPPORTED, RC_DOOR_OPEN, 100, false); run(1000); save("unsupported");
+    set(0, LINK_NOT_SET_UP, RC_DOOR_CLOSED, 0, false); strcpy(door[0].name, "Door 1"); run(1000); save("not-set-up");
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); strcpy(door[0].name, "The Extremely Long Garage Name"); run(1000);
+    ui_flash_message("No reply: check the door"); save("message");
+    run(3000);
+    lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
+    const char *names[] = {"settings", "sound", "wifi", "battery", "device"};
+    for (int i = 0; i < 5; i++) { lv_obj_set_tile_id(tv, DOOR_COUNT + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
+    net.mode = NET_AP_PORTAL; run(1000); save("setup");
+
+    printf("preview: %d failed\n", failures);
+    return failures != 0;
+}
