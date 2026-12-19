@@ -1,22 +1,93 @@
 # RelayControl-Remote
 
-A wall-mounted touchscreen remote for [RelayControl](https://github.com/markab/RelayControl) garage door controllers. It shows each door's live state and opens, closes and stops it over the home Wi‑Fi, without going through Apple Home or Alexa.
+A battery-powered touchscreen remote for two [RelayControl](https://github.com/markab/RelayControl) garage door controllers. It shows each door's live state and opens, closes and stops it over your own Wi‑Fi, without Apple Home or Alexa.
 
-**Status: planning.** Nothing here runs yet.
+<img src="docs/images/closed.png" width="190" alt="Closed, with a Hold to open button"> <img src="docs/images/holding.png" width="190" alt="A ring filling while the button is held"> <img src="docs/images/opening.png" width="190" alt="Opening, 42% open, with a Stop button"> <img src="docs/images/unreachable.png" width="190" alt="Can't reach, last seen open">
+
+**Status: first version, not yet run on the device.** It builds, and its tests pass on a computer (see [What has been tested](#what-has-been-tested)). The pictures above are drawn by the real screen code on a computer.
 
 ## Hardware
 
-[Waveshare ESP32-S3-Touch-AMOLED-2.41](https://www.waveshare.com/esp32-s3-touch-amoled-2.41.htm): ESP32‑S3 with 16 MB flash and 8 MB PSRAM, a 2.41" 600 × 450 AMOLED (RM690B0, QSPI) with capacitive touch (FT6336), powered over USB‑C.
+[Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://www.waveshare.com/esp32-s3-touch-amoled-1.75c.htm): ESP32‑S3 with 16 MB flash and 8 MB PSRAM, a round 466 × 466 touch AMOLED, battery, speaker and case.
 
-## Design
+Each controller needs RelayControl 0.1.3 or later.
 
-- **Two doors, one screen.** A tile per controller with its name and state (closed, opening, open, closing, stopped), and a stop button while the door moves.
-- **No accidental opens.** Opening takes a press-and-hold, not a tap.
-- **Talks to the controllers' web API** over Wi‑Fi, and finds them on the network by name.
-- **Its own limited key on each controller.** The remote never holds a controller's admin password. Each controller issues a remote access key that allows door open, close, stop and status only, and can be revoked on its own. Commands are signed with the key, so the key never crosses the network. This needs a RelayControl change that isn't built yet.
-- **Always on USB power.** The screen dims when idle and wakes on touch.
-- **Signed over-the-air updates**, the same way RelayControl does them.
+## Using it
 
-## Branches
+One page per door. Swipe sideways for the other door, then Settings, Sound, Wi‑Fi, Battery and Device.
+
+- **Open:** press and hold for a second, until the ring fills. Letting go, sliding off or swiping cancels it.
+- **Close** and **Stop:** a tap.
+- **Can't reach:** the last known state is shown greyed, and Open and Close are not offered. Stop stays for up to 30 seconds if the door was last seen moving.
+- **"No reply: check the door":** the command was sent but no answer came back, so the door may or may not have moved. It is never sent again by itself.
+
+| Control | Does |
+|---|---|
+| PWR tap | Screen on or off |
+| PWR held 2 s | Power off (press it to power on) |
+| BOOT tap | Check the doors now |
+| BOOT held 3 s | Open the setup hotspot |
+| Touch while off or dimmed | Only wakes it: that touch never presses a button |
+
+On battery, the screen goes off when idle and Wi‑Fi goes with it. After waking, the buttons appear once the remote has rejoined Wi‑Fi and heard from the door. On USB it dims instead and stays connected.
+
+## Build and flash
+
+Needs [PlatformIO](https://platformio.org/install/cli).
+
+```bash
+pio run
+```
+
+With the remote on USB (this replaces whatever firmware is on it):
+
+```bash
+pio run -t upload
+```
+
+If more than one ESP32 is plugged in, name the remote's port with `--upload-port`, so a garage controller isn't overwritten.
+
+## Setting up
+
+1. On each controller's web page, open **Security → Remotes**, add a remote, and copy its access code. It is shown once. Each controller needs its own code.
+2. Give each controller a fixed IP address (a DHCP reservation in your router). The remote does not look controllers up by name yet.
+3. The first time it starts, the remote shows a QR code and password for its own hotspot, `Door-Remote-XXXX`. Join it, and open `http://172.31.71.1` if the page doesn't appear by itself.
+   A device that ran claude-gadget keeps its saved Wi‑Fi networks, so there the hotspot doesn't open by itself: hold BOOT for 3 seconds.
+4. Choose your Wi‑Fi, and enter each door's IP address and access code.
+
+To change something later, hold BOOT for 3 seconds. A blank access code keeps the current one, a blank network changes only the doors, and `none` as an address removes that door. The hotspot closes after 5 minutes without use.
+
+The remote's Wi‑Fi must be able to reach the controllers on port 80. If they are on a separate IoT network, your router has to allow it.
+
+## Security
+
+- The remote holds a limited key per controller, never an admin password. The key can open, close, stop and read the door, and nothing else.
+- Each request is signed with the key, so the key itself never crosses your network. Door states and commands are not encrypted.
+- Access codes are never shown again after they are entered. They and your Wi‑Fi password are **stored unencrypted** on the remote, as on most ESP32 devices.
+- **If the remote is lost, remove its key on each controller** (Security → Remotes). Anyone holding it can open the doors until you do, and can read your Wi‑Fi password with the right tools, so change that too.
+- The setup hotspot has a random password and only opens on first start or when BOOT is held. Its page refuses requests from anywhere but the hotspot.
+
+## What has been tested
+
+On a computer, on every push:
+
+- **The controller client**, the hold timer and the rules for which buttons show: `make -C test/host`
+- **The same client against two real RelayControl simulators**, including a controller restarting, going offline, and having the remote's key removed: `make -C test/host sim` (needs Node, and RelayControl checked out beside this repo with `npm ci` run in its `sim` folder)
+- **The real screens with a simulated finger**, which also draws every page into `tools/preview/build/out`: `make -C tools/preview`
+
+**Not tried on the device yet:** the display, touch, sound, battery and buttons with this firmware, the Wi‑Fi setup page, how quickly it reconnects after waking, battery life, and a real door.
+
+## How it's put together
+
+| Where | What |
+|---|---|
+| `lib/rc_client` | The controller client, in plain C: signing, HTTP and the remote protocol ([RelayControl's docs/API.md](https://github.com/markab/RelayControl/blob/main/docs/API.md), "Remotes") |
+| `src/doors.cpp` | A task per door that polls it and sends commands |
+| `src/door_view.cpp`, `src/hold.h` | What a door's page says and offers, and press-and-hold |
+| `src/ui.cpp` | The screens (LVGL 8.4) |
+| `src/net.cpp` | Wi‑Fi, and the setup hotspot (WiFiManager) |
+| `src/display.cpp`, `power.cpp`, `sound.cpp` | The device itself |
+
+Not built yet: finding controllers by name, over-the-air updates (the flash layout already has room for two firmware slots), and a web installer.
 
 Work happens on `develop`. `main` only moves for a release.
