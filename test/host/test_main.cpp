@@ -11,6 +11,7 @@
 
 #include "auto_off.h"
 #include "cJSON.h"
+#include "clicks.h"
 #include "door_view.h"
 #include "hold.h"
 #include "rc_client.h"
@@ -335,6 +336,21 @@ static void test_auto_off() {
     CHECK(!a.due(t + 5 * 60000, 5));
 }
 
+static void test_clicks() {
+    Clicks c;
+    uint32_t t = UINT32_MAX - 200;
+    CHECK(c.take(t, false) == 0);
+    c.click(t);
+    CHECK(c.take(t + 399, false) == 0 && c.take(t + 400, true) == 0);   // pressed again: wait
+    CHECK(c.take(t + 400, false) == 1 && c.take(t + 900, false) == 0);
+    c.click(t);
+    c.click(t + 250);
+    CHECK(c.take(t + 250, false) == 2 && c.take(t + 900, false) == 0);
+    c.click(t);
+    c.cancel();
+    CHECK(c.take(t + 900, false) == 0);
+}
+
 static DoorSnapshot snap(DoorLink link, rc_door_state_t st, int pos, uint32_t age = 0) {
     DoorSnapshot s = {};
     s.link = link;
@@ -388,6 +404,7 @@ int main() {
     test_http_socket();
     test_hold();
     test_auto_off();
+    test_clicks();
     test_view();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;

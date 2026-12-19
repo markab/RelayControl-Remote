@@ -6,6 +6,8 @@
 void ui_init();
 void ui_update(const BatteryInfo &b, const NetStatus &n);   // call often: redraws only what changed
 void ui_show_last_door();                  // back to the door page used last
+void ui_show_settings();                   // can't be reached by swiping from the doors
+bool ui_in_settings();
 void ui_show_hold_to_off(uint32_t heldMs, uint32_t totalMs);  // PWR held: a filling ring
 void ui_hide_hold_to_off();
 void ui_play_shutdown();                   // blocking, about 1 s

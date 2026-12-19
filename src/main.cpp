@@ -4,7 +4,8 @@
 // Controls
 //   PWR tap        screen on/off
 //   PWR hold 2s    power off (press PWR again to power on; PMU forces off at 6s)
-//   BOOT tap       ask the controllers again now
+//   BOOT tap       ask the controllers again now; in settings, back to the doors
+//   BOOT twice     settings
 //   BOOT hold 3s   open the setup hotspot (Wi-Fi, doors)
 //   Screen tap     wake (when off); swipe between pages
 
@@ -17,6 +18,7 @@
 #include "board.h"
 #include "settings.h"
 #include "auto_off.h"
+#include "clicks.h"
 #include "power.h"
 #include "display.h"
 #include "net.h"
@@ -110,6 +112,7 @@ static void handle_power_events() {
 static void handle_boot_button() {
     static uint32_t downAt = 0;
     static bool holdFired = false;
+    static Clicks clicks;
     bool down = digitalRead(BTN_BOOT) == LOW;
     uint32_t now = millis();
     if (down) autoOff.used(now);
@@ -119,17 +122,26 @@ static void handle_boot_button() {
         holdFired = false;
     } else if (down && !holdFired && now - downAt >= BOOT_HOLD_MS) {
         holdFired = true;
+        clicks.cancel();
         if (!display_is_awake()) screen_on();
         net_start_setup_portal();
     } else if (!down && downAt) {
         if (!holdFired && now - downAt > 40) {
             if (!display_is_awake()) screen_on();
-            else {
-                doors_refresh();
-                ui_flash_message(LV_SYMBOL_REFRESH " Checking doors");
-            }
+            else clicks.click(now);
         }
         downAt = 0;
+    }
+
+    int n = clicks.take(now, down);
+    if (!n || !display_is_awake()) return;
+    if (ui_in_settings()) {
+        ui_show_last_door();
+    } else if (n == 2 && net_status().mode != NET_AP_PORTAL) {   // not behind the setup screen
+        ui_show_settings();
+    } else {
+        doors_refresh();
+        ui_flash_message(LV_SYMBOL_REFRESH " Checking doors");
     }
 }
 
@@ -151,6 +163,7 @@ static void handle_idle(const BatteryInfo &b) {
         if (idle >= limit && !dimmed) {
             display_set_brightness(settings.dimBrightness);
             display_set_dimmed(true);
+            ui_show_last_door();
             doors_set_pace(PACE_DIMMED);
             dimmed = true;
         } else if (idle < limit && dimmed) {

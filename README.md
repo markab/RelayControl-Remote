@@ -14,7 +14,7 @@ Each controller needs RelayControl 0.1.3 or later.
 
 ## Using it
 
-One page per door. Swipe sideways for the other door, then Settings, Sound, Wi‑Fi, Battery and Device.
+One page per door. Swipe sideways for the other door. Double-click BOOT, the small button, for the Settings, Sound, Wi‑Fi, Battery and Device pages; press it once to go back. Swiping never moves between doors and settings.
 
 - **Open:** press and hold for a second, until the ring fills. Letting go, sliding off or swiping cancels it.
 - **Close** and **Stop:** a tap.
@@ -25,7 +25,8 @@ One page per door. Swipe sideways for the other door, then Settings, Sound, Wi�
 |---|---|
 | PWR tap | Screen on or off |
 | PWR held 2 s | Power off (press it to power on) |
-| BOOT tap | Check the doors now |
+| BOOT tap | Check the doors now (in settings: back to the doors) |
+| BOOT double-click | Open settings |
 | BOOT held 3 s | Open the setup hotspot |
 | Touch while off or dimmed | Only wakes it: that touch never presses a button |
 

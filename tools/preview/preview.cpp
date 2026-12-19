@@ -90,6 +90,34 @@ static void tap(int x, int y) { press(x, y); run(80); lift(); }
 
 static const int BX = 233, BY = 233 + 84;   // the middle of the button
 
+static int page() { return lv_obj_get_x(lv_tileview_get_tile_act(lv_obj_get_child(lv_scr_act(), 0))) / LCD_WIDTH; }
+// To the next page (dir 1) or the one before (dir -1), clear of buttons and sliders.
+static void swipe(int dir) {
+    int x = dir > 0 ? 350 : 116;
+    press(x, 229); run(40);
+    for (int i = 0; i < 25; i++) { finger.x = (lv_coord_t)(x -= dir * 11); run(10); }
+    lift(); run(800);
+}
+
+static void test_pages() {
+    ui_show_last_door(); run(100);
+    CHECK(page() == 0 && !ui_in_settings());
+    swipe(1); CHECK(page() == 1);
+    for (int i = 0; i < 3; i++) { swipe(1); CHECK(page() == 1); }   // settings can't be nudged open
+    ui_show_settings(); run(100);
+    CHECK(ui_in_settings() && page() == DOOR_COUNT);
+    swipe(-1); CHECK(page() == DOOR_COUNT);                         // nor a door from settings
+    Settings before = settings;
+    swipe(1); CHECK(page() == DOOR_COUNT + 1);
+    CHECK(settings.brightness == before.brightness && settings.dimBrightness == before.dimBrightness &&
+          settings.dimSecs == before.dimSecs && settings.offMins == before.offMins);
+    swipe(-1); CHECK(page() == DOOR_COUNT);
+    ui_show_last_door(); run(100);
+    CHECK(page() == 1);                                             // the door it came from
+    swipe(-1); CHECK(page() == 0);
+    CHECK(sent.empty());
+}
+
 static void test_gestures() {
     set(0, LINK_OK, RC_DOOR_CLOSED, 0);
     run(1000);
@@ -159,6 +187,7 @@ int main(int argc, char **argv) {
     set(0, LINK_OK, RC_DOOR_CLOSED, 0);
     set(1, LINK_OK, RC_DOOR_OPENING, 42);
     ui_init();
+    test_pages();
     test_gestures();
 
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");

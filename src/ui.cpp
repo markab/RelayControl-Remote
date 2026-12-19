@@ -118,7 +118,7 @@ static const char *battery_symbol(const BatteryInfo &b) {
 static const uint16_t DIM_STEPS[] = {0, 15, 30, 60, 120, 300, 600, 1800};
 static const int N_DIM_STEPS = sizeof(DIM_STEPS) / sizeof(DIM_STEPS[0]);
 // Power-off slider steps, in minutes (0 = never).
-static const uint16_t OFF_STEPS[] = {0, 5, 10, 15, 30, 60, 120, 240};
+static const uint16_t OFF_STEPS[] = {0, 1, 2, 3, 5, 10, 15, 30, 60, 120, 240};
 static const int N_OFF_STEPS = sizeof(OFF_STEPS) / sizeof(OFF_STEPS[0]);
 
 static String fmt_dim(uint16_t secs) {
@@ -460,7 +460,7 @@ static lv_obj_t *make_slider(lv_obj_t *parent, lv_coord_t y, lv_color_t color) {
     lv_obj_t *s = lv_slider_create(parent);
     lv_obj_set_size(s, 300, 14);
     lv_obj_align(s, LV_ALIGN_CENTER, 0, y);
-    lv_obj_set_ext_click_area(s, 24);
+    lv_obj_set_ext_click_area(s, 14);   // leaves room between sliders to swipe the page
     lv_obj_set_style_bg_color(s, COL_TRACK, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s, color, LV_PART_INDICATOR);
@@ -514,7 +514,7 @@ static void build_settings(lv_obj_t *t) {
     lv_obj_add_event_cb(sldOff, off_cb, LV_EVENT_RELEASED, NULL);
 
     lv_obj_t *hint = make_label(t, &lv_font_montserrat_14, COL_MUTED);
-    lv_label_set_text(hint, "On battery: auto-dim turns the\nscreen off. On USB: stays on");
+    lv_label_set_text(hint, "Swipe for more pages\nPress BOOT to go back");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -50);
 
     // Populate the labels (dim-level first: its handler must not leave the panel dimmed).
@@ -714,7 +714,9 @@ void ui_init() {
     void (*const build[])(lv_obj_t *) = {build_settings, build_sound, build_wifi, build_battery, build_info};
     const int n = FIRST_SETTINGS_TILE + sizeof(build) / sizeof(build[0]);
     for (int i = 0; i < n; i++) {
-        lv_obj_t *t = lv_tileview_add_tile(tv, i, 0, (lv_dir_t)((i ? LV_DIR_LEFT : 0) | (i < n - 1 ? LV_DIR_RIGHT : 0)));
+        // Doors and settings are separate runs of pages: no swipe crosses between them.
+        bool first = i == 0 || i == FIRST_SETTINGS_TILE, last = i == FIRST_SETTINGS_TILE - 1 || i == n - 1;
+        lv_obj_t *t = lv_tileview_add_tile(tv, i, 0, (lv_dir_t)((first ? 0 : LV_DIR_LEFT) | (last ? 0 : LV_DIR_RIGHT)));
         if (i < FIRST_SETTINGS_TILE) build_door(t, i);
         else build[i - FIRST_SETTINGS_TILE](t);
     }
@@ -736,6 +738,8 @@ void ui_init() {
 }
 
 void ui_show_last_door() { lv_obj_set_tile_id(tv, lastDoor, 0, LV_ANIM_OFF); }
+void ui_show_settings() { lv_obj_set_tile_id(tv, FIRST_SETTINGS_TILE, 0, LV_ANIM_OFF); }
+bool ui_in_settings() { return lv_obj_get_x(lv_tileview_get_tile_act(tv)) / LCD_WIDTH >= FIRST_SETTINGS_TILE; }
 
 // ---------------------------------------------------------------- update
 
