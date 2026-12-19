@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <netinet/in.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,27 +43,52 @@ static int wait_for(int fd, short events, int64_t until)
     }
 }
 
-static int dial(const rc_http_request_t *req)
+static int connect_to(const struct sockaddr_in *to)
 {
-    char port[8];
-    snprintf(port, sizeof(port), "%u", req->port);
-    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *ai = NULL;
-    if (getaddrinfo(req->host, port, &hints, &ai) != 0 || !ai) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
         return -1;
     }
-    int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-    if (fd >= 0) {
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
-        int err = 0;
-        socklen_t n = sizeof(err);
-        if (connect(fd, ai->ai_addr, ai->ai_addrlen) != 0 &&
-            (errno != EINPROGRESS || !wait_for(fd, POLLOUT, rc_http_now_ms() + CONNECT_MS) ||
-             getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &n) != 0 || err != 0)) {
-            close(fd);
-            fd = -1;
-        }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    int err = 0;
+    socklen_t n = sizeof(err);
+    if (connect(fd, (const struct sockaddr *)to, sizeof(*to)) != 0 &&
+        (errno != EINPROGRESS || !wait_for(fd, POLLOUT, rc_http_now_ms() + CONNECT_MS) ||
+         getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &n) != 0 || err != 0)) {
+        close(fd);
+        return -1;
     }
+    return fd;
+}
+
+static int dial(const rc_http_request_t *req)
+{
+    struct sockaddr_in to;
+    memset(&to, 0, sizeof(to));
+    to.sin_family = AF_INET;
+    to.sin_port = htons(req->port);
+    uint32_t tried = req->addr ? *req->addr : 0;
+    if (tried) {
+        to.sin_addr.s_addr = tried;
+        int fd = connect_to(&to);
+        if (fd >= 0) {
+            return fd;
+        }
+        *req->addr = 0;
+    }
+    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *ai = NULL;
+    if (getaddrinfo(req->host, NULL, &hints, &ai) != 0 || !ai) {
+        return -1;
+    }
+    to.sin_addr = ((const struct sockaddr_in *)ai->ai_addr)->sin_addr;
     freeaddrinfo(ai);
+    if (to.sin_addr.s_addr == tried) {
+        return -1; /* it hasn't moved: it just isn't answering */
+    }
+    int fd = connect_to(&to);
+    if (fd >= 0 && req->addr) {
+        *req->addr = to.sin_addr.s_addr;
+    }
     return fd;
 }
 

@@ -52,6 +52,7 @@ typedef rc_http_result_t (*rc_transport_t)(void *ctx, const rc_http_request_t *r
 typedef struct {
     char host[RC_HOST_MAX + 1];
     uint16_t port;
+    uint32_t addr; /* where host was last found, 0 if it needs looking up */
     rc_key_t key;
     rc_transport_t transport;
     void *transport_ctx;

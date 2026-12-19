@@ -100,8 +100,12 @@ static rc_result_t send_request(rc_client_t *c, const char *method, const char *
                                 const char *body, int64_t send_by_ms)
 {
     rc_http_request_t req = {.host = c->host, .port = c->port, .method = method, .path = path,
-                             .headers = headers, .body = body, .send_by_ms = send_by_ms};
+                             .headers = headers, .body = body, .send_by_ms = send_by_ms,
+                             .addr = &c->addr};
     rc_http_result_t r = c->transport ? c->transport(c->transport_ctx, &req, &c->resp) : rc_http_request(&req, &c->resp);
+    if (r != RC_HTTP_OK || c->resp.status != 200) {
+        c->addr = 0; /* something else may have this address now: look the name up next time */
+    }
     switch (r) {
     case RC_HTTP_OK:
         return RC_OK;

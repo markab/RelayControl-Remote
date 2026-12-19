@@ -127,12 +127,12 @@ static void roam_step() {
 // hotspot could read it there. A blank code keeps the saved one.
 static const char *CODE_ATTR = "type='password' autocomplete='off' placeholder='rc1-...' "
                                "pattern='\\s*rc1-[0-9a-f]{8}-[0-9a-f]{64}\\s*'";
-static const char *ADDR_ATTR = "autocomplete='off' autocapitalize='off' placeholder='192.168.1.50'";
+static const char *ADDR_ATTR = "autocomplete='off' autocapitalize='off' placeholder='relaycontrol-xxxx.local'";
 static const int CODE_MAX = 90, ADDR_MAX = 80;
 static WiFiManagerParameter pIntro("<p>To change only the doors, leave the network blank.</p>");
-static WiFiManagerParameter pAddr1("a1", "Door 1: controller's IP address", "", ADDR_MAX, ADDR_ATTR);
+static WiFiManagerParameter pAddr1("a1", "Door 1: controller's hostname or IP address", "", ADDR_MAX, ADDR_ATTR);
 static WiFiManagerParameter pCode1("c1", "Door 1: access code (blank = keep current)", "", CODE_MAX, CODE_ATTR);
-static WiFiManagerParameter pAddr2("a2", "Door 2: controller's IP address", "", ADDR_MAX, ADDR_ATTR);
+static WiFiManagerParameter pAddr2("a2", "Door 2: controller's hostname or IP address", "", ADDR_MAX, ADDR_ATTR);
 static WiFiManagerParameter pCode2("c2", "Door 2: access code (blank = keep current)", "", CODE_MAX, CODE_ATTR);
 static WiFiManagerParameter pHelp("<p>Make an access code for this remote on each controller: Security tab, Remotes. "
                                   "To remove a door, enter <code>none</code> as its address.</p>");

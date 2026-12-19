@@ -280,7 +280,7 @@ static void listen_on(Server &s) {
 }
 static void test_http_socket() {
     static rc_http_response_t r;
-    rc_http_request_t q = {"127.0.0.1", 0, "POST", "/p", "X-A: 1\r\n", "{}", 0};
+    rc_http_request_t q = {"127.0.0.1", 0, "POST", "/p", "X-A: 1\r\n", "{}", 0, nullptr};
     Server s = {};
     s.answer = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
     listen_on(s);
@@ -290,6 +290,23 @@ static void test_http_socket() {
     pthread_join(s.t, nullptr);
     CHECK(s.got == "POST /p HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(s.port) +
                        "\r\nConnection: close\r\nX-A: 1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}");
+    // By name: the address found is kept and tried first; a stale one is replaced.
+    uint32_t addr = 0;
+    q.addr = &addr;
+    q.host = "localhost";
+    pthread_create(&s.t, nullptr, serve, &s);
+    CHECK(rc_http_request(&q, &r) == RC_HTTP_OK && addr == htonl(INADDR_LOOPBACK));
+    pthread_join(s.t, nullptr);
+    q.host = "no-such-name.invalid";
+    pthread_create(&s.t, nullptr, serve, &s);
+    CHECK(rc_http_request(&q, &r) == RC_HTTP_OK);
+    pthread_join(s.t, nullptr);
+    q.host = "localhost";
+    addr = htonl(0xE0000001);   // nothing can connect to a multicast address
+    pthread_create(&s.t, nullptr, serve, &s);
+    CHECK(rc_http_request(&q, &r) == RC_HTTP_OK && addr == htonl(INADDR_LOOPBACK));
+    pthread_join(s.t, nullptr);
+    q.host = "127.0.0.1";
     s.answer = nullptr;   // takes the request, then hangs up
     pthread_create(&s.t, nullptr, serve, &s);
     CHECK(rc_http_request(&q, &r) == RC_HTTP_NO_REPLY);
@@ -302,7 +319,7 @@ static void test_http_socket() {
     CHECK(s.got.empty());
     close(s.fd);
     q.send_by_ms = 0;
-    CHECK(rc_http_request(&q, &r) == RC_HTTP_UNREACHABLE);
+    CHECK(rc_http_request(&q, &r) == RC_HTTP_UNREACHABLE && addr == 0);
 }
 
 static void test_hold() {

@@ -26,6 +26,8 @@ typedef struct {
     const char *headers; /* extra header lines, each ending in \r\n; may be "" */
     const char *body;    /* NULL: none */
     int64_t send_by_ms;  /* don't start sending after this (rc_http_now_ms); 0: no limit */
+    uint32_t *addr;     /* may be NULL. The IPv4 address host was last found at, or 0: tried before
+                           looking the name up, and updated, so a lookup rarely delays a request */
 } rc_http_request_t;
 
 typedef struct {

@@ -74,6 +74,8 @@ String doors_address(int i) {
 String doors_configure(int i, const String &address, const String &code) {
     String a = address, k = code;
     a.trim();
+    // "relaycontrol-1a2b" as its own page shows it: on the network that is a .local name.
+    if (!a.isEmpty() && a.indexOf('.') < 0 && a.indexOf(':') < 0 && !a.equalsIgnoreCase("none")) a += ".local";
     k.trim();
     DoorConfig c;
     {

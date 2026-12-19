@@ -54,10 +54,10 @@ If more than one ESP32 is plugged in, name the remote's port with `--upload-port
 ## Setting up
 
 1. On each controller's web page, open **Security → Remotes**, add a remote, and copy its access code. It is shown once. Each controller needs its own code.
-2. Give each controller a fixed IP address (a DHCP reservation in your router). The remote does not look controllers up by name yet.
+2. Note each controller's hostname, such as `relaycontrol-1a2b.local`: it is on its Wi‑Fi tab. With the hostname, the controller's IP address can change. If the remote is on a different network from the controllers and the name isn't found there, use the IP address and reserve it in your router.
 3. The first time it starts, the remote shows a QR code and password for its own hotspot, `Door-Remote-XXXX`. Join it, and open `http://172.31.71.1` if the page doesn't appear by itself.
    A device that ran claude-gadget keeps its saved Wi‑Fi networks, so there the hotspot doesn't open by itself: hold BOOT for 3 seconds.
-4. Choose your Wi‑Fi, and enter each door's IP address and access code.
+4. Choose your Wi‑Fi, and enter each door's hostname or IP address, and access code.
 
 To change something later, hold BOOT for 3 seconds. A blank access code keeps the current one, a blank network changes only the doors, and `none` as an address removes that door. The hotspot closes after 5 minutes without use.
 
@@ -94,6 +94,6 @@ On a computer, on every push:
 | `src/net.cpp` | Wi‑Fi, and the setup hotspot (WiFiManager) |
 | `src/display.cpp`, `power.cpp`, `sound.cpp` | The device itself |
 
-Not built yet: finding controllers by name, over-the-air updates (the flash layout already has room for two firmware slots), and a web installer.
+Not built yet: listing the controllers on your network to pick from, over-the-air updates (the flash layout already has room for two firmware slots), and a web installer.
 
 Work happens on `develop`. `main` only moves for a release.
