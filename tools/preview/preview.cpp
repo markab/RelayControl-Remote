@@ -10,6 +10,7 @@
 #include "settings.h"
 #include "sound.h"
 #include "ui.h"
+#include "update.h"
 
 // ---- what ui.cpp uses from the rest of the firmware
 static uint32_t now_ms = 1000;
@@ -28,6 +29,11 @@ void settings_save() {}
 void display_set_brightness(uint8_t) {}
 void sound_play(Sound) {}
 DoorInfo doors_get(int i) { return door[i]; }
+static UpdateStatus upd = {UPDATE_IDLE, "0.2.0", 0, ""};
+static int updChecks, updInstalls;
+UpdateStatus update_status() { return upd; }
+void update_check() { updChecks++; upd.state = UPDATE_CHECKING; }
+void update_install() { updInstalls++; }
 void doors_command(int i, rc_door_cmd_t c) { sent.push_back({i, c}); }
 std::vector<String> net_saved_ssids() { return {"HomeWiFi", "Garage"}; }
 uint32_t net_saved_version() { return 1; }
@@ -197,6 +203,42 @@ static void check_ring(bool fromLeft) {
     }
 }
 
+static void test_update() {
+    const int UY = 233 + 76;
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); set(1, LINK_OK, RC_DOOR_CLOSED, 0);
+    upd.state = UPDATE_IDLE; updChecks = 0;
+    ui_show_settings(); run(100);
+    for (int i = 0; i < 4; i++) swipe(1);
+    CHECK(page() == SETTINGS + 4 && updChecks == 1);   // looks by itself on arriving
+    upd.state = UPDATE_UP_TO_DATE; run(100);
+    tap(BX, UY);
+    CHECK(updChecks == 2 && !updInstalls);
+    upd.state = UPDATE_AVAILABLE;                      // on battery, with plenty left
+    run(100); save("update-available");
+    tap(BX, UY);
+    CHECK(updChecks == 2 && !updInstalls);             // a tap neither installs nor checks
+    battery.percent = 30; run(100); save("update-low-battery");
+    press(BX, UY); run(1500); lift();
+    CHECK(!updInstalls);                               // not without the power to finish
+    battery.vbus = true; run(100);
+    set(1, LINK_OK, RC_DOOR_OPENING, 10); run(100);
+    press(BX, UY); run(1500); lift(); run(3000);
+    CHECK(!updInstalls);                               // nor with a door moving
+    set(1, LINK_OK, RC_DOOR_CLOSED, 0); run(100);
+    press(BX, UY); run(1500); lift();
+    CHECK(updInstalls == 1);
+    battery.vbus = false; battery.percent = 78;
+    upd.state = UPDATE_INSTALLING; upd.percent = 42; run(200); save("update-installing");
+    ui_show_last_door(); run(100);
+    sent.clear(); press(BX, BY); run(1500); lift();
+    CHECK(sent.empty());                               // no doors while installing
+    upd.state = UPDATE_FAILED; strcpy(upd.error, "The download was cut short"); run(200);
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), SETTINGS + 4, 0, LV_ANIM_OFF); run(200); save("update-failed");
+    upd.state = UPDATE_IDLE;
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(1000);
+    CHECK(sent.empty());
+}
+
 static void test_checking() {
     lv_obj_t *page0 = lv_obj_get_child(lv_obj_get_child(lv_scr_act(), 0), 0);
     auto says = [&] {   // is "Checking" anywhere on the page
@@ -290,7 +332,7 @@ int main(int argc, char **argv) {
     outDir = argc > 1 ? argv[1] : ".";
     net.mode = NET_CONNECTED;
     net.ssid = "HomeWiFi"; net.ip = "192.168.1.42"; net.rssi = -58; net.saved = 2;
-    net.apName = "Door-Remote-0F35"; net.apPassword = "k7mq2xw9pd"; net.apIp = "172.31.71.1";
+    net.apName = "Door-Remote-1A2B"; net.apPassword = "k7mq2xw9pd"; net.apIp = "172.31.71.1";
     strcpy(door[0].name, "Left Garage"); strcpy(door[1].name, "Right Garage");
 
     lv_init();
@@ -314,6 +356,7 @@ int main(int argc, char **argv) {
     test_both();
     test_checking();
     test_gestures();
+    test_update();
 
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");
     set(0, LINK_OK, RC_DOOR_OPENING, 42); run(1000); save("opening");

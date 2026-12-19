@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install RelayControl-Remote</title>
+<!--
+  ESP Web Tools flashes over WebSerial, which needs Chrome or Edge on a desktop and HTTPS or
+  localhost. It, the manifest and the firmware are all served from here: CI puts the last two
+  under amoled-175c/ (docs/RELEASING.md).
+-->
+<script type="module" src="vendor/esp-web-tools/install-button.js"></script>
+<style>
+  :root { color-scheme: dark light; }
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 40rem; margin: 3rem auto;
+         padding: 0 1.25rem; line-height: 1.55; }
+  h1 { font-size: 1.6rem; margin-bottom: .25rem; }
+  p.sub, .board p, .unsupported, footer { color: #888; }
+  p.sub { margin-top: 0; }
+  .board { border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: .6rem;
+           padding: 1rem 1.1rem; margin: 1.5rem 0 2rem; }
+  .board h3 { margin: 0 0 .2rem; font-size: 1.15rem; }
+  .board p { margin: 0 0 .9rem; font-size: .9rem; }
+  li { margin: .4rem 0; }
+  .note { border-left: 3px solid #0a84ff; padding: .6rem 0 .6rem .9rem; margin: 1.5rem 0;
+          background: color-mix(in srgb, currentColor 4%, transparent); }
+  .note.warn { border-left-color: #d29922; }
+  code { background: color-mix(in srgb, currentColor 10%, transparent); padding: .1rem .35rem; border-radius: .25rem; }
+  footer { margin-top: 3rem; font-size: .85rem; }
+  a { color: #0a84ff; }
+  .unsupported { font-size: .85rem; }
+</style>
+</head>
+<body>
+
+<h1>RelayControl-Remote</h1>
+<p class="sub">A touchscreen remote for two
+  <a href="https://github.com/markab/RelayControl">RelayControl</a> garage door controllers.</p>
+
+<div class="note">
+  <strong>Use Chrome or Edge on a desktop.</strong> Safari, Firefox, and every browser on an
+  iPhone or iPad can't install over USB.
+</div>
+
+<h2>Install</h2>
+
+<div class="board">
+  <h3>Waveshare ESP32-S3-Touch-AMOLED-1.75C</h3>
+  <p>Connect the remote to this computer with a USB-C data cable, press Install and choose its
+  serial port (usually "USB JTAG/serial debug unit").</p>
+  <esp-web-install-button manifest="amoled-175c/manifest.json">
+    <button slot="activate">Install RelayControl-Remote</button>
+    <span slot="unsupported" class="unsupported">Open this page in Chrome or Edge on a desktop.</span>
+    <span slot="not-allowed" class="unsupported">Serial access needs this page to be served over HTTPS.</span>
+  </esp-web-install-button>
+</div>
+
+<div class="note warn">
+  <strong>Choose the right port.</strong> This replaces the firmware on whatever you pick.
+  Unplug any garage door controller from this computer first: they look the same in the list.
+</div>
+
+<p>If it can't connect, unplug the remote, hold <strong>BOOT</strong> (the small button) while
+plugging it back in, let go, and try again.</p>
+
+<p>On a remote already in use, leave "Erase device" unticked to keep its Wi-Fi and doors.</p>
+
+<h2>Then</h2>
+<ol>
+  <li>On each controller's web page, open <strong>Security → Remotes</strong>, add a remote and
+      copy its access code.</li>
+  <li>Scan the QR code on the remote to join its setup hotspot. If the page doesn't open, go to
+      <code>http://172.31.71.1</code>.</li>
+  <li>Choose your Wi-Fi, and enter each door's address and access code.</li>
+</ol>
+
+<div class="note">
+  <strong>Only needed once.</strong> After that, update from the remote itself: double-click
+  BOOT and swipe to the Device page.
+</div>
+
+<footer><a href="https://github.com/markab/RelayControl-Remote">Source, instructions and releases</a></footer>
+
+</body>
+</html>

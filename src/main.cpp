@@ -25,6 +25,7 @@
 #include "doors.h"
 #include "ui.h"
 #include "sound.h"
+#include "update.h"
 
 static const uint16_t LOW_BATT_OFF_MV = 3300;      // auto power-off threshold
 static const uint32_t BOOT_HOLD_MS = 3000;
@@ -46,7 +47,8 @@ static void screen_off() {
     ui_show_last_door();
     // On battery, Wi-Fi goes off until the screen comes back. On USB it stays up.
     // (Plugging/unplugging USB wakes the screen, so this is re-evaluated then.)
-    if (!power_battery().vbus) net_suspend();
+    // New firmware needs Wi-Fi to show that it works.
+    if (!power_battery().vbus && !update_on_trial()) net_suspend();
 }
 
 static void screen_on() {
@@ -94,6 +96,10 @@ static void handle_power_events() {
         holdShown = false;
         keyDownAt = 0;
     }
+    if (update_installing()) {   // leave it alone until it has restarted
+        keyDownAt = 0;
+        return;
+    }
     if (keyDownAt && !holdShown && display_is_awake() && millis() - keyDownAt >= HOLD_SHOW_MS) {
         holdShown = true;
         ui_show_hold_to_off(millis() - keyDownAt, PWR_LONG_MS);
@@ -116,6 +122,7 @@ static void handle_boot_button() {
     bool down = digitalRead(BTN_BOOT) == LOW;
     uint32_t now = millis();
     if (down) autoOff.used(now);
+    if (update_installing()) return;
 
     if (down && !downAt) {
         downAt = now;
@@ -148,7 +155,7 @@ static void handle_boot_button() {
 static void handle_idle(const BatteryInfo &b) {
     if (!display_is_awake()) return;
     // Keep the screen on while the setup screens are up.
-    if (net_status().mode == NET_AP_PORTAL) return;
+    if (net_status().mode == NET_AP_PORTAL || update_installing()) return;
 
     // Watching a door move counts as using the remote.
     static uint32_t lastMoving = 0;
@@ -181,7 +188,7 @@ static void handle_idle(const BatteryInfo &b) {
 static void handle_auto_off() {
     uint32_t now = millis();
     // On USB there is no battery to save, and someone on the setup page is using the remote.
-    if (power_battery().vbus || WiFi.softAPgetStationNum() > 0) autoOff.used(now);
+    if (power_battery().vbus || WiFi.softAPgetStationNum() > 0 || update_installing()) autoOff.used(now);
     autoOff.used(display_last_touch_ms());
     if (!autoOff.due(now, settings.offMins)) return;
     Serial.println("[power] not used for a while: off");
@@ -204,7 +211,7 @@ static void handle_low_battery(const BatteryInfo &b) {
 void setup() {
     Serial.begin(115200);
     delay(200);
-    Serial.println("\n[boot] RelayControl-Remote " FW_VERSION);
+    Serial.println("\n[boot] RelayControl-Remote " FW_VERSION);   // tools/package_release.py looks for this
 
     pinMode(BTN_BOOT, INPUT_PULLUP);
     Wire.begin(I2C_SDA, I2C_SCL, 400000);
@@ -218,6 +225,7 @@ void setup() {
     sound_begin();
     display_init();
     display_set_brightness(settings.brightness);
+    update_begin();
     ui_init();
     sound_play(SND_STARTUP);
     ui_play_boot();
@@ -232,6 +240,7 @@ void loop() {
     static uint32_t lastBatt = 0;
 
     net_loop();
+    if (update_loop(WiFi.status() == WL_CONNECTED)) ui_flash_message("Updated to " FW_VERSION);
     handle_power_events();
     handle_boot_button();
     handle_auto_off();
@@ -248,7 +257,7 @@ void loop() {
             return;
         }
         // The setup hotspot was open when the screen went off: Wi-Fi goes once it has closed.
-        if (!net_is_suspended() && !power_battery().vbus) net_suspend();
+        if (!net_is_suspended() && !power_battery().vbus && !update_on_trial()) net_suspend();
         // Light sleep kills USB serial, so only nap on battery.
         if (net_is_suspended() && !power_battery().vbus) {
             if (nap()) screen_on();

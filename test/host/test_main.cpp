@@ -15,6 +15,7 @@
 #include "door_view.h"
 #include "hold.h"
 #include "rc_client.h"
+#include "rc_update.h"
 extern "C" {
 #include "rc_sha256.h"
 }
@@ -353,6 +354,43 @@ static void test_auto_off() {
     CHECK(!a.due(t + 5 * 60000, 5));
 }
 
+static void test_update() {
+    const std::string SHA(64, 'a'), SIG = "3006020101020101";
+    auto manifest = [&](const std::string &version, const std::string &board, const std::string &ota) {
+        return "{\"version\":" + version + ",\"board\":" + board + ",\"builds\":[],\"ota\":{" + ota + "}}";
+    };
+    auto ota = [&](const std::string &path, const std::string &size, const std::string &sha, const std::string &sig) {
+        return "\"path\":\"" + path + "\",\"size\":" + size + ",\"sha256\":\"" + sha + "\",\"signature\":\"" + sig + "\"";
+    };
+    const std::string V = "\"0.2.0\"", B = "\"amoled-175c\"", GOOD = ota("firmware.bin", "1234", SHA, SIG);
+    rc_update_manifest_t m;
+    char err[64];
+    CHECK(rc_update_parse(manifest(V, B, GOOD).c_str(), &m, err, sizeof(err)));
+    CHECK(!strcmp(m.version, "0.2.0") && !strcmp(m.path, "firmware.bin") && m.size == 1234 && m.sig_len == 8 && m.sig[7] == 1);
+    char text[256];
+    size_t n = rc_update_message(&m, text, sizeof(text));
+    CHECK(std::string(text, n) == "relaycontrol-remote update 1\namoled-175c\n0.2.0\n1234\n" + SHA + "\n");
+    CHECK(rc_update_message(&m, text, 40) == 0);
+    auto refused = [&](const std::string &s, const char *why) { return !rc_update_parse(s.c_str(), &m, err, sizeof(err)) && strstr(err, why); };
+    CHECK(refused("", "Unexpected") && refused("<html>", "Unexpected") && refused("[]", "Unexpected"));
+    CHECK(refused(manifest(V, "\"esp32s3-relay-6ch\"", GOOD), "another device") && refused("{}", "another device"));
+    for (const char *v : {"null", "2", "\"\"", "\"0.2\"", "\"0.2.0-dev\"", "\"0.2.0.1\"", "\"v0.2.0\"", "\"0.2.0\\n1\"", "\"999999.0.0\""})
+        CHECK(refused(manifest(v, B, GOOD), "incomplete"));
+    for (const char *p : {"", "../x.bin", "/x.bin", "a/b.bin", "http://x/", ".hidden", "a b", "a?b"})
+        CHECK(refused(manifest(V, B, ota(p, "1234", SHA, SIG)), "incomplete"));
+    for (const char *z : {"0", "-1", "1.5", "99999999999", "\"1\"", "null"})
+        CHECK(refused(manifest(V, B, ota("f.bin", z, SHA, SIG)), "incomplete"));
+    CHECK(refused(manifest(V, B, ota("f.bin", "1", SHA.substr(2), SIG)), "incomplete"));
+    CHECK(refused(manifest(V, B, ota("f.bin", "1", "G" + SHA.substr(1), SIG)), "incomplete"));
+    for (const std::string &g : {std::string(), std::string("abc"), std::string("zz"), std::string(162, 'a')})
+        CHECK(refused(manifest(V, B, ota("f.bin", "1", SHA, g)), "signed"));
+
+    CHECK(rc_update_is_newer("0.10.0", "0.9.0") && !rc_update_is_newer("0.9.0", "0.10.0") && !rc_update_is_newer("0.2.0", "0.2.0"));
+    CHECK(rc_update_is_newer("1.0.0", "0.99.99") && !rc_update_is_newer("0.1.9", "0.2.0-dev.abc"));
+    CHECK(rc_update_is_newer("0.2.0", "0.2.0-dev.abc") && !rc_update_is_newer("0.2.0-dev.abc", "0.2.0"));
+    CHECK(rc_update_is_newer("0.1.0", "d078d5a") && !rc_update_is_newer("junk", "0.1.0"));
+}
+
 static void test_clicks() {
     Clicks c;
     uint32_t t = UINT32_MAX - 200;
@@ -436,6 +474,7 @@ int main() {
     test_hold();
     test_auto_off();
     test_clicks();
+    test_update();
     test_view();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;

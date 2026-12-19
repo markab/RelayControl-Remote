@@ -4,6 +4,7 @@
 #include "hold.h"
 #include "settings.h"
 #include "sound.h"
+#include "update.h"
 #include <lvgl.h>
 #include <time.h>
 #include <vector>
@@ -23,6 +24,7 @@
 static const int BOTH = DOOR_COUNT;             // the page after the doors' own: both at once
 static const int DOOR_PAGES = DOOR_COUNT + 1;
 static const int FIRST_SETTINGS_TILE = DOOR_PAGES;
+static const int DEVICE_TILE = FIRST_SETTINGS_TILE + 4;
 static lv_obj_t *tv;
 
 // Battery, device, Wi-Fi, sound and settings pages
@@ -51,6 +53,18 @@ static lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t 
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, color, 0);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    return l;
+}
+
+// A blank screen over everything, taking all touches.
+static lv_obj_t *make_layer() {
+    lv_obj_t *l = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(l, LCD_WIDTH, LCD_HEIGHT);
+    lv_obj_set_style_bg_color(l, COL_BG, 0);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(l, 0, 0);
+    lv_obj_set_style_radius(l, 0, 0);
+    lv_obj_clear_flag(l, LV_OBJ_FLAG_SCROLLABLE);
     return l;
 }
 
@@ -460,6 +474,87 @@ static void build_battery(lv_obj_t *t) {
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -46);
 }
 
+// ---- firmware updates, on the Device page
+
+static lv_obj_t *updButton, *updButtonText, *updNote, *updRing;
+static lv_obj_t *installLayer = nullptr, *installRing, *installText;
+static Hold updHold;
+static bool updPowerOk = false;
+
+// Enough power to finish, so it can't go flat half-way.
+static bool update_power_ok(const BatteryInfo &b) { return b.vbus || b.percent >= 50; }
+
+static void start_install() {
+    for (int i = 0; i < DOOR_COUNT; i++) {
+        DoorInfo d = doors_get(i);
+        if (d.busy || door_is_moving(d.snap)) {   // it ends in a restart, with no Stop button
+            ui_flash_message("Wait for the door to stop");
+            return;
+        }
+    }
+    update_install();
+}
+
+static void update_cb(lv_event_t *e) {
+    lv_event_code_t code = lv_event_get_code(e);
+    bool offered = update_status().state == UPDATE_AVAILABLE && updPowerOk;
+    if (code == LV_EVENT_CLICKED) {
+        if (!offered) update_check();
+        return;
+    }
+    if (code == LV_EVENT_PRESSED && offered) updHold.press(millis());
+    else if (code == LV_EVENT_PRESSING) {
+        if (lv_indev_get_scroll_obj(lv_indev_get_act())) updHold.cancel();
+        else if (updHold.still_down(millis())) start_install();
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) updHold.cancel();
+    show(updRing, updHold.percent() > 0);
+    lv_arc_set_value(updRing, updHold.percent());
+}
+
+static void update_update(const BatteryInfo &b) {
+    UpdateStatus s = update_status();
+    if (updPowerOk != update_power_ok(b)) {
+        updPowerOk = !updPowerOk;
+        updHold.cancel();
+        show(updRing, false);
+    }
+    const char *button = "Check for update";
+    String note;
+    switch (s.state) {
+        case UPDATE_NOT_SET_UP:  button = nullptr; note = "Updates over Wi-Fi aren't set up yet"; break;
+        case UPDATE_CHECKING:    button = nullptr; note = LV_SYMBOL_REFRESH " Checking..."; break;
+        case UPDATE_UP_TO_DATE:  note = "Up to date"; break;
+        case UPDATE_FAILED:      note = s.error; break;
+        case UPDATE_AVAILABLE:
+            note = String("Version ") + s.latest + (updPowerOk ? "" : "\nConnect USB to install it");
+            button = !updPowerOk ? nullptr : updHold.active ? "Keep holding" : "Hold to install";
+            break;
+        default: button = nullptr;
+    }
+    show(updButton, button != nullptr);
+    if (button) set_text(updButtonText, button);
+    set_text(updNote, note.c_str());
+
+    bool installing = s.state == UPDATE_INSTALLING || s.state == UPDATE_INSTALLED;
+    if (!installing) {
+        if (installLayer) lv_obj_del(installLayer);
+        installLayer = nullptr;
+        return;
+    }
+    if (!installLayer) {   // over everything: no door buttons while this is going on
+        installLayer = make_layer();
+        installRing = make_arc(installLayer, 452, 20, COL_ACCENT);
+        lv_arc_set_range(installRing, 0, 100);
+        installText = make_label(installLayer, &lv_font_montserrat_40, COL_TEXT);
+        lv_obj_align(installText, LV_ALIGN_CENTER, 0, -30);
+        lv_obj_t *l = make_label(installLayer, &lv_font_montserrat_20, COL_MUTED);
+        lv_label_set_text(l, (String("Installing ") + s.latest + "\nDon't switch off").c_str());
+        lv_obj_align(l, LV_ALIGN_CENTER, 0, 40);
+    }
+    lv_arc_set_value(installRing, s.percent);
+    set_text(installText, s.state == UPDATE_INSTALLED ? "Restarting" : (String(s.percent) + "%").c_str());
+}
+
 static void build_info(lv_obj_t *t) {
     arcRam = make_arc(t, 452, 20, COL_ACCENT);   // internal RAM (heap) in use
     arcPsram = make_arc(t, 396, 12, COL_SOFT);   // PSRAM in use
@@ -468,27 +563,39 @@ static void build_info(lv_obj_t *t) {
 
     lv_obj_t *cap = make_label(t, &lv_font_montserrat_16, COL_MUTED);
     lv_label_set_text(cap, "DEVICE");
-    lv_obj_align(cap, LV_ALIGN_TOP_MID, 0, 70);
+    lv_obj_align(cap, LV_ALIGN_TOP_MID, 0, 62);
 
     lblInfo = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_set_style_text_line_space(lblInfo, 8, 0);
-    lv_obj_align(lblInfo, LV_ALIGN_CENTER, 0, -58);
+    lv_obj_set_style_text_line_space(lblInfo, 4, 0);
+    lv_obj_align(lblInfo, LV_ALIGN_CENTER, 0, -90);
 
     lv_obj_t *line = lv_obj_create(t);
     lv_obj_set_size(line, 180, 2);
     lv_obj_set_style_bg_color(line, COL_TRACK, 0);
     lv_obj_set_style_border_width(line, 0, 0);
-    lv_obj_align(line, LV_ALIGN_CENTER, 0, 10);
+    lv_obj_align(line, LV_ALIGN_CENTER, 0, -36);
 
     lv_obj_t *fwCap = make_label(t, &lv_font_montserrat_16, COL_MUTED);
     lv_label_set_text(fwCap, "FIRMWARE");
-    lv_obj_align(fwCap, LV_ALIGN_CENTER, 0, 34);
+    lv_obj_align(fwCap, LV_ALIGN_CENTER, 0, -14);
 
     lv_obj_t *fw = make_label(t, &lv_font_montserrat_28, COL_TEXT);
-    lv_label_set_long_mode(fw, LV_LABEL_LONG_DOT);   // dev builds have long git-describe versions
-    lv_obj_set_size(fw, 290, 34);
+    lv_label_set_long_mode(fw, LV_LABEL_LONG_DOT);   // development builds have long versions
+    lv_obj_set_size(fw, 300, 34);
     lv_label_set_text(fw, FW_VERSION);
-    lv_obj_align(fw, LV_ALIGN_CENTER, 0, 66);
+    lv_obj_align(fw, LV_ALIGN_CENTER, 0, 16);
+
+    updRing = make_arc(t, 452, 20, COL_OK);
+    lv_arc_set_range(updRing, 0, 100);
+    lv_obj_add_flag(updRing, LV_OBJ_FLAG_HIDDEN);
+    updButton = make_button(t, "Check for update", COL_ACCENT, &updButtonText);
+    lv_obj_align(updButton, LV_ALIGN_CENTER, 0, 76);
+    for (lv_event_code_t c : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST, LV_EVENT_CLICKED})
+        lv_obj_add_event_cb(updButton, update_cb, c, NULL);
+    updNote = make_label(t, &lv_font_montserrat_16, COL_MUTED);
+    lv_label_set_long_mode(updNote, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(updNote, 230);
+    lv_obj_align(updNote, LV_ALIGN_TOP_MID, 0, 233 + 118);
 }
 
 // Brightness sliders move in 5% steps (slider value = step, 1..20); settings keep the 0-255 level.
@@ -762,13 +869,7 @@ static void build_sound(lv_obj_t *t) {
 }
 
 static void build_setup_layer() {
-    setupLayer = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(setupLayer, LCD_WIDTH, LCD_HEIGHT);
-    lv_obj_set_style_bg_color(setupLayer, COL_BG, 0);
-    lv_obj_set_style_bg_opa(setupLayer, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(setupLayer, 0, 0);
-    lv_obj_set_style_radius(setupLayer, 0, 0);
-    lv_obj_clear_flag(setupLayer, LV_OBJ_FLAG_SCROLLABLE);
+    setupLayer = make_layer();
 
     setupTitle = make_label(setupLayer, &lv_font_montserrat_20, COL_ACCENT);
     lv_obj_align(setupTitle, LV_ALIGN_TOP_MID, 0, 36);
@@ -806,6 +907,8 @@ void ui_init() {
     lv_obj_add_event_cb(tv, [](lv_event_t *) {
         lv_coord_t x = lv_obj_get_x(lv_tileview_get_tile_act(tv)) / LCD_WIDTH;
         if (x < DOOR_PAGES) lastDoor = x;
+        // The Device page looks for an update by itself, once each time the remote starts.
+        if (x == DEVICE_TILE && update_status().state == UPDATE_IDLE) update_check();
     }, LV_EVENT_VALUE_CHANGED, NULL);
 
     ui_show_last_door();   // LVGL has no current page, and no swipe limits, until one is set
@@ -896,6 +999,7 @@ void ui_update(const BatteryInfo &b, const NetStatus &n) {
     bar += battery_symbol(b);
     if (b.percent >= 0) bar += " " + String(b.percent) + "%";
     update_doors(bar);
+    update_update(b);
 
     static uint32_t lastSlow = 0;
     if (lastSlow && millis() - lastSlow < 1000) return;
@@ -964,13 +1068,7 @@ static void power_layer_delete() {
 
 static void power_layer_create(const char *text) {
     power_layer_delete();
-    powerLayer = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(powerLayer, LCD_WIDTH, LCD_HEIGHT);
-    lv_obj_set_style_bg_color(powerLayer, COL_BG, 0);
-    lv_obj_set_style_bg_opa(powerLayer, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(powerLayer, 0, 0);
-    lv_obj_set_style_radius(powerLayer, 0, 0);
-    lv_obj_clear_flag(powerLayer, LV_OBJ_FLAG_SCROLLABLE);
+    powerLayer = make_layer();
     powerGarage = make_garage(powerLayer, 170, 118);
     lv_obj_align(powerGarage.frame, LV_ALIGN_CENTER, 0, -40);
     powerLabel = make_label(powerLayer, &lv_font_montserrat_20, COL_TEXT);
