@@ -16,6 +16,7 @@
 #include "hold.h"
 #include "rc_client.h"
 #include "rc_update.h"
+#include "remote_name.h"
 extern "C" {
 #include "rc_sha256.h"
 }
@@ -354,6 +355,23 @@ static void test_auto_off() {
     CHECK(!a.due(t + 5 * 60000, 5));
 }
 
+static void test_remote_name() {
+    auto is = [](const char *typed, const char *shown) {
+        char out[REMOTE_NAME_MAX + 1];
+        memset(out, 'x', sizeof(out));
+        remote_name_clean(typed, out);
+        return !strcmp(out, shown);
+    };
+    CHECK(is("Colin's", "Colin's") && is("", "") && is("   ", ""));
+    CHECK(is("Colin\xE2\x80\x99s", "Colin's"));                    // a phone's apostrophe
+    CHECK(is("  The \t  Smiths' ", "The Smiths'"));
+    CHECK(is("Zo\xC3\xAB's", "Zoe's") && is("\xC3\x89mile's", "Emile's") && is("\xC3\xBF\xC3\x80", "yA"));
+    CHECK(is("\xF0\x9F\x9A\x97 Car", "Car"));                      // no emoji in the fonts
+    CHECK(is("abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrst"));
+    CHECK(is("abcdefghijklmnopqrs tu", "abcdefghijklmnopqrs"));
+    CHECK(is("a\xC3", "a") && is("a\xE2\x80", "a") && is("a\xE2", "a") && is("\x80z", "z"));   // cut short
+}
+
 static void test_update() {
     const std::string SHA(64, 'a'), SIG = "3006020101020101";
     auto manifest = [&](const std::string &version, const std::string &board, const std::string &ota) {
@@ -424,7 +442,7 @@ static void test_view() {
     CHECK(buttons(snap(LINK_OK, RC_DOOR_OPENING, 10)) == 4);
     CHECK(buttons(snap(LINK_OK, RC_DOOR_CLOSING, 10)) == 4);
     CHECK(buttons(snap(LINK_OK, RC_DOOR_STOPPED, 10)) == 3);
-    CHECK(!strcmp(door_view(snap(LINK_OK, RC_DOOR_OPENING, 42)).detail, "42% open"));
+    CHECK(!strcmp(door_view(snap(LINK_OK, RC_DOOR_OPENING, 42)).detail, ""));   // the picture shows how far
     // Never offer to open or close, or show a position, on an old answer.
     for (int l = LINK_NOT_SET_UP; l <= LINK_ERROR; l++)
         for (int st = 0; st < 5; st++) {
@@ -475,6 +493,7 @@ int main() {
     test_auto_off();
     test_clicks();
     test_update();
+    test_remote_name();
     test_view();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;

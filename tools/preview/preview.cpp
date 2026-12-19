@@ -21,10 +21,19 @@ static DoorInfo door[DOOR_COUNT];
 static std::vector<std::pair<int, rc_door_cmd_t>> sent;
 
 EspShim ESP;
-Settings settings = {"GMT0", 180, 25, true, 60, 30, 30};
+Settings settings = {"GMT0", 180, 25, true, 60, 30, 30, "Colin's"};
 uint32_t millis() { return now_ms; }
 extern "C" uint32_t preview_tick(void) { return now_ms; }
-void delay(uint32_t ms) { now_ms += ms; }
+static void (*during)(void);          // called once, part-way through an animation
+void delay(uint32_t ms) {
+    static uint32_t waited;
+    now_ms += ms;
+    waited = during ? waited + ms : 0;
+    if (waited < 700) return;
+    auto f = during;
+    during = nullptr;
+    f();
+}
 void settings_save() {}
 void display_set_brightness(uint8_t) {}
 void sound_play(Sound) {}
@@ -94,7 +103,7 @@ static void press(int x, int y) { finger = {(lv_coord_t)x, (lv_coord_t)y}; finge
 static void lift() { finger_down = false; run(60); }
 static void tap(int x, int y) { press(x, y); run(80); lift(); }
 
-static const int BX = 233, BY = 233 + 84;   // the middle of the button
+static const int BX = 233, BY = 233 + 92;   // the middle of the button
 
 static const int BOTH = DOOR_COUNT, SETTINGS = DOOR_COUNT + 1;
 static int page() { return lv_obj_get_x(lv_tileview_get_tile_act(lv_obj_get_child(lv_scr_act(), 0))) / LCD_WIDTH; }
@@ -359,6 +368,7 @@ int main(int argc, char **argv) {
     test_update();
 
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");
+    door[0].busy = true; run(200); save("sending"); door[0].busy = false;
     set(0, LINK_OK, RC_DOOR_OPENING, 42); run(1000); save("opening");
     set(0, LINK_OK, RC_DOOR_OPEN, 100); run(1000); save("open");
     set(0, LINK_OK, RC_DOOR_STOPPED, 65); run(1000); save("stopped");
@@ -368,13 +378,22 @@ int main(int argc, char **argv) {
     set(0, LINK_KEY_REJECTED, RC_DOOR_OPEN, 100, true, 60000); run(1000); save("rejected");
     set(0, LINK_UNSUPPORTED, RC_DOOR_OPEN, 100, false); run(1000); save("unsupported");
     set(0, LINK_NOT_SET_UP, RC_DOOR_CLOSED, 0, false); strcpy(door[0].name, "Door 1"); run(1000); save("not-set-up");
-    set(0, LINK_OK, RC_DOOR_CLOSED, 0); strcpy(door[0].name, "The Extremely Long Garage Name"); run(1000);
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); strcpy(door[0].name, "The Extremely Long Garage Name"); run(1000); save("long-name");
+    strcpy(door[1].name, "Workshop Roller Shutter");
+    set(1, LINK_OK, RC_DOOR_OPENING, 42); run(100);
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), BOTH, 0, LV_ANIM_OFF); run(1000); save("both-long-names");
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(1000);
     ui_flash_message("No reply: check the door"); save("message");
     run(3000);
     lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
     const char *names[] = {"settings", "sound", "wifi", "battery", "device"};
     for (int i = 0; i < 5; i++) { lv_obj_set_tile_id(tv, SETTINGS + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
     net.mode = NET_AP_PORTAL; run(1000); save("setup");
+    net.mode = NET_CONNECTED; run(1000);
+    during = [] { save("start"); };
+    ui_play_boot();
+    CHECK(!during);
+    ui_play_shutdown(); save("goodbye");
 
     printf("preview: %d failed\n", failures);
     return failures != 0;

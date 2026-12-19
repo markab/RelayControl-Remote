@@ -27,7 +27,7 @@ enum DoorTone : uint8_t { TONE_GREY, TONE_NORMAL, TONE_PROBLEM };
 
 struct DoorView {
     const char *title;   // "Closed", "Can't reach"
-    char detail[64];     // "42% open", "Last seen: Open"
+    char detail[64];     // "Obstruction", "Last seen: Open"; usually empty
     DoorTone tone;
     int position;        // percent open, for the picture; -1: not known
     bool canOpen, canClose, canStop;

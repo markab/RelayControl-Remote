@@ -207,8 +207,10 @@ static void garage_color(Garage &g, lv_color_t c) {
 struct DoorFace {
     lv_obj_t *name, *title, *detail;
     Garage garage;
+    bool small;
     int tone = -1;
     bool live = true;
+    bool raised = true;   // to make room for the detail above the buttons
 };
 
 struct DoorPage {
@@ -222,6 +224,7 @@ struct DoorPage {
 static DoorPage pages[DOOR_PAGES];
 static DoorFace faces[DOOR_COUNT], smallFaces[DOOR_COUNT];
 static int lastDoor = 0;
+static const int BUTTON_Y = 92;   // below the centre
 
 // A tap meant for a button that has just been replaced (Stop, as the door finishes
 // opening) must not press the one now in its place.
@@ -312,19 +315,45 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_color_t colo
 }
 
 static void build_face(lv_obj_t *t, DoorFace &f, bool small, int x) {
+    f.small = small;
     f.name = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_label_set_long_mode(f.name, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(f.name, small ? 160 : 230, 24);
-    lv_obj_align(f.name, LV_ALIGN_CENTER, x, small ? -122 : -160);
+    lv_label_set_long_mode(f.name, LV_LABEL_LONG_DOT);   // only if it doesn't fit any way
+    lv_label_set_text(f.name, "");
 
     f.garage = small ? make_garage(t, 130, 88) : make_garage(t, 150, 100);
-    lv_obj_align(f.garage.frame, LV_ALIGN_CENTER, x, small ? -62 : -92);
+    lv_obj_align(f.garage.frame, LV_ALIGN_CENTER, x, small ? -47 : -70);
 
     f.title = make_label(t, small ? &lv_font_montserrat_28 : &lv_font_montserrat_40, COL_TEXT);
-    lv_obj_align(f.title, LV_ALIGN_CENTER, x, small ? 0 : -18);
+    lv_obj_align(f.title, LV_ALIGN_CENTER, x, small ? 17 : 4);
     f.detail = make_label(t, small ? &lv_font_montserrat_16 : &lv_font_montserrat_20, COL_MUTED);
     if (small) lv_obj_set_width(f.detail, 168);   // wraps
-    lv_obj_align(f.detail, LV_ALIGN_TOP_MID, x, 233 + (small ? 18 : 10));
+    lv_obj_align(f.detail, LV_ALIGN_TOP_MID, x, 233 + (small ? 34 : 31));
+}
+
+// Down against the buttons, or up a little when there is a detail to fit in between.
+static void set_raised(DoorFace &f, bool raised) {
+    if (raised == f.raised) return;
+    f.raised = raised;
+    const lv_coord_t by = (f.small ? 20 : 24) * (raised ? -1 : 1);
+    for (lv_obj_t *o : {f.garage.frame, f.title, f.name}) lv_obj_set_y(o, lv_obj_get_style_y(o, 0) + by);
+}
+
+// The door's name, just above its picture: wrapped to show every word, and smaller if that
+// is what it takes.
+static void set_name(DoorFace &f, const char *name) {
+    if (strcmp(lv_label_get_text(f.name), name) == 0) return;
+    static const lv_font_t *const LARGE[] = {&lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_20};
+    static const lv_font_t *const SMALL[] = {&lv_font_montserrat_22, &lv_font_montserrat_18, &lv_font_montserrat_16};
+    const lv_coord_t width = f.small ? 152 : 236, height = f.small ? 56 : 68;
+    lv_point_t size;
+    for (const lv_font_t *font : f.small ? SMALL : LARGE) {
+        lv_obj_set_style_text_font(f.name, font, 0);
+        lv_txt_get_size(&size, name, font, 0, 0, width, LV_TEXT_FLAG_NONE);
+        if (size.y <= height) break;
+    }
+    lv_obj_set_size(f.name, width, min<lv_coord_t>(size.y, height));
+    lv_label_set_text(f.name, name);
+    lv_obj_align_to(f.name, f.garage.frame, LV_ALIGN_OUT_TOP_MID, 0, -6);
 }
 
 static void build_door_page(lv_obj_t *t, int i) {
@@ -351,10 +380,11 @@ static void build_door_page(lv_obj_t *t, int i) {
     lv_obj_align(p.status, LV_ALIGN_BOTTOM_MID, 0, -42);
 }
 
-static void update_face(DoorFace &f, const DoorInfo &d, const DoorView &v) {
-    set_text(f.name, d.name);
+static void update_face(DoorFace &f, const DoorInfo &d, const DoorView &v, bool raised) {
+    set_raised(f, raised);
+    set_name(f, d.name);
     set_text(f.title, v.title);
-    set_text(f.detail, d.busy ? "Sending..." : v.detail);
+    set_text(f.detail, v.detail);
     if (f.tone != v.tone) {
         f.tone = v.tone;
         lv_obj_set_style_text_color(f.title, v.tone == TONE_GREY ? COL_MUTED : COL_TEXT, 0);
@@ -369,14 +399,16 @@ static void update_face(DoorFace &f, const DoorInfo &d, const DoorView &v) {
 
 static bool checking = false;
 
+static const char *const SENDING = LV_SYMBOL_UPLOAD " Sending...";
+
 static void set_status(DoorPage &p, const char *text) {
     if (strcmp(lv_label_get_text(p.status), text) == 0) return;
-    lv_obj_set_style_text_font(p.status, checking ? &lv_font_montserrat_16 : &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(p.status, checking || text == SENDING ? &lv_font_montserrat_16 : &lv_font_montserrat_20, 0);
     lv_label_set_text(p.status, text);
 }
 
-static void update_buttons(DoorPage &p, const BothView &v, const String &statusBar) {
-    set_status(p, statusBar.c_str());
+static void update_buttons(DoorPage &p, const BothView &v, const char *status) {
+    set_status(p, status);
     int buttons = (v.canOpen ? 1 : 0) | (v.canClose ? 2 : 0) | (v.canStop ? 4 : 0);
     if (buttons == p.buttons) return;
     p.buttons = buttons;
@@ -385,9 +417,9 @@ static void update_buttons(DoorPage &p, const BothView &v, const String &statusB
     bool both = v.canOpen && v.canClose;
     lv_obj_set_width(p.open, both ? 166 : 220);
     lv_obj_set_width(p.close, both ? 166 : 220);
-    lv_obj_align(p.open, LV_ALIGN_CENTER, both ? -88 : 0, 84);
-    lv_obj_align(p.close, LV_ALIGN_CENTER, both ? 88 : 0, 84);
-    lv_obj_align(p.stop, LV_ALIGN_CENTER, 0, 84);
+    lv_obj_align(p.open, LV_ALIGN_CENTER, both ? -88 : 0, BUTTON_Y);
+    lv_obj_align(p.close, LV_ALIGN_CENTER, both ? 88 : 0, BUTTON_Y);
+    lv_obj_align(p.stop, LV_ALIGN_CENTER, 0, BUTTON_Y);
     show(p.open, v.canOpen);
     show(p.close, v.canClose);
     show(p.stop, v.canStop);
@@ -441,11 +473,12 @@ static void update_doors(const String &usualStatus) {
     String statusBar = checking ? String(LV_SYMBOL_REFRESH " Checking...") : usualStatus;
     for (int i = 0; i < DOOR_COUNT; i++) {
         v[i] = door_view(d[i].snap);
-        update_face(faces[i], d[i], v[i]);
-        update_face(smallFaces[i], d[i], v[i]);
-        update_buttons(pages[i], {v[i].canOpen, v[i].canClose, v[i].canStop}, statusBar);
+        update_face(faces[i], d[i], v[i], *v[i].detail);
+        update_buttons(pages[i], {v[i].canOpen, v[i].canClose, v[i].canStop}, d[i].busy ? SENDING : statusBar.c_str());
     }
-    update_buttons(pages[BOTH], both_view(v[0], v[1]), statusBar);
+    // Side by side, they stay level.
+    for (int i = 0; i < DOOR_COUNT; i++) update_face(smallFaces[i], d[i], v[i], *v[0].detail || *v[1].detail);
+    update_buttons(pages[BOTH], both_view(v[0], v[1]), d[0].busy || d[1].busy ? SENDING : statusBar.c_str());
     report_results(d);
 }
 
@@ -1072,6 +1105,8 @@ static void power_layer_create(const char *text) {
     powerGarage = make_garage(powerLayer, 170, 118);
     lv_obj_align(powerGarage.frame, LV_ALIGN_CENTER, 0, -40);
     powerLabel = make_label(powerLayer, &lv_font_montserrat_20, COL_TEXT);
+    lv_label_set_long_mode(powerLabel, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(powerLabel, 380);
     lv_label_set_text(powerLabel, text);
     lv_obj_align(powerLabel, LV_ALIGN_CENTER, 0, 80);
     lv_obj_move_foreground(powerLayer);
@@ -1105,7 +1140,7 @@ void ui_play_shutdown() {
 }
 
 void ui_play_boot() {
-    power_layer_create("Door Remote");
+    power_layer_create(settings.name.isEmpty() ? "Door Remote" : (settings.name + " Door Remote").c_str());
     run_anim(&powerGarage, anim_garage_cb, 0, 100, 900);
     pump_ui(1100);
     power_layer_delete();

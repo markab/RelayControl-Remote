@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "doors.h"
 #include "portal_theme.h"
+#include "remote_name.h"
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <Preferences.h>
@@ -129,7 +130,10 @@ static const char *CODE_ATTR = "type='password' autocomplete='off' placeholder='
                                "pattern='\\s*rc1-[0-9a-f]{8}-[0-9a-f]{64}\\s*'";
 static const char *ADDR_ATTR = "autocomplete='off' autocapitalize='off' placeholder='relaycontrol-xxxx.local'";
 static const int CODE_MAX = 90, ADDR_MAX = 80;
-static WiFiManagerParameter pIntro("<p>To change only the doors, leave the network blank.</p>");
+static const int NAME_FIELD = REMOTE_NAME_MAX * 6;   // room for the name with its quotes escaped
+static WiFiManagerParameter pIntro("<p>To change only what's below, leave the network blank.</p>");
+static WiFiManagerParameter pName("nm", "Whose remote is this? Shown before \"Door Remote\" when it starts (20 letters at most)", "",
+                                  NAME_FIELD, "autocomplete='off' placeholder='Colin&#39;s' pattern='.{0,20}'");
 static WiFiManagerParameter pAddr1("a1", "Door 1: controller's hostname or IP address", "", ADDR_MAX, ADDR_ATTR);
 static WiFiManagerParameter pCode1("c1", "Door 1: access code (blank = keep current)", "", CODE_MAX, CODE_ATTR);
 static WiFiManagerParameter pAddr2("a2", "Door 2: controller's hostname or IP address", "", ADDR_MAX, ADDR_ATTR);
@@ -143,7 +147,18 @@ static WiFiManagerParameter *const pCode[DOOR_COUNT] = {&pCode1, &pCode2};
 static const IPAddress AP_IP(172, 31, 71, 1);   // not 192.168.4.1: some home networks use that range
 static const IPAddress AP_MASK(255, 255, 255, 0);
 
+// WiFiManager puts values into the page as they are, inside single quotes.
+static String html_escape(const String &s) {
+    String o;
+    for (char c : s) {
+        if (c == '\'' || c == '"' || c == '&' || c == '<' || c == '>') o += String("&#") + (int)c + ";";
+        else o += c;
+    }
+    return o;
+}
+
 static void fill_form() {
+    pName.setValue(html_escape(settings.name).c_str(), NAME_FIELD);
     for (int i = 0; i < DOOR_COUNT; i++) {
         pAddr[i]->setValue(doors_address(i).c_str(), ADDR_MAX);
         pCode[i]->setValue("", CODE_MAX);
@@ -206,6 +221,9 @@ static void on_save_params() {
         String wrong = doors_configure(i, pAddr[i]->getValue(), pCode[i]->getValue());
         if (!wrong.isEmpty()) setupResult += String(setupResult.isEmpty() ? "" : "\n") + "Door " + (i + 1) + ": " + wrong;
     }
+    char name[REMOTE_NAME_MAX + 1];
+    remote_name_clean(pName.getValue(), name);
+    settings.name = name;
     String tz = pTz.getValue();
     tz.trim();
     if (!tz.isEmpty()) settings.tz = tz;
@@ -249,6 +267,7 @@ void net_begin() {
     wm.setAPStaticIPConfig(AP_IP, AP_IP, AP_MASK);
     wm.setWebServerCallback([] { wm.server->addHandler(new SetupGate()); });   // before its own pages
     wm.addParameter(&pIntro);
+    wm.addParameter(&pName);
     for (int i = 0; i < DOOR_COUNT; i++) {
         wm.addParameter(pAddr[i]);
         wm.addParameter(pCode[i]);

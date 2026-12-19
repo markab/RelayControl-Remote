@@ -2,7 +2,7 @@
 
 A battery-powered touchscreen remote for two [RelayControl](https://github.com/markab/RelayControl) garage door controllers. It shows each door's live state and opens, closes and stops it over your own Wi‑Fi, without Apple Home or Alexa.
 
-<img src="docs/images/closed.png" width="190" alt="Closed, with a Hold to open button"> <img src="docs/images/holding.png" width="190" alt="A ring filling while the button is held"> <img src="docs/images/opening.png" width="190" alt="Opening, 42% open, with a Stop button"> <img src="docs/images/unreachable.png" width="190" alt="Can't reach, last seen open"> <img src="docs/images/both.png" width="190" alt="Both doors opening, with a Stop both button">
+<img src="docs/images/closed.png" width="190" alt="Closed, with a Hold to open button"> <img src="docs/images/holding.png" width="190" alt="A ring filling while the button is held"> <img src="docs/images/opening.png" width="190" alt="Opening, the door part-way up, with a Stop button"> <img src="docs/images/unreachable.png" width="190" alt="Can't reach, last seen open"> <img src="docs/images/both.png" width="190" alt="Both doors opening, with a Stop both button">
 
 - Live state of each door, and how far open it is
 - Press and hold to open or close; one tap to stop
@@ -32,7 +32,7 @@ This is needed once. After that the remote [updates itself](#updating). You can 
 2. Note each controller's hostname, such as `relaycontrol-1a2b.local`: it is on its Wi‑Fi tab. With the hostname, the controller's IP address can change. If the remote is on a different network from the controllers and the name isn't found there, use the IP address and reserve it in your router.
 3. The first time it starts, the remote shows a QR code and password for its own hotspot, `Door-Remote-XXXX`. Join it, and open `http://172.31.71.1` if the page doesn't appear by itself.
    A device that ran claude-gadget keeps its saved Wi‑Fi networks, so there the hotspot doesn't open by itself: hold BOOT for 3 seconds.
-4. Choose your Wi‑Fi, and enter each door's hostname or IP address, and access code.
+4. Choose your Wi‑Fi, say whose remote it is if you like (it starts with, say, "Colin's Door Remote"), and enter each door's hostname or IP address, and access code.
 
 To change something later, hold BOOT for 3 seconds. A blank access code keeps the current one, a blank network changes only the doors, and `none` as an address removes that door. The hotspot closes after 5 minutes without use.
 
@@ -56,11 +56,13 @@ One page per door, then one for both at once. Swipe sideways to move between the
 | BOOT tap | Check the doors now (in settings: back to the doors) |
 | BOOT double-click | Open settings |
 | BOOT held 3 s | Open the setup hotspot |
-| Touch while off or dimmed | Only wakes it: that touch never presses a button |
+| Touch or BOOT while off or dimmed | Only wakes it |
 
-On battery, the screen goes off when idle and Wi‑Fi goes with it. After waking, the buttons appear once the remote has rejoined Wi‑Fi and heard from the door. On USB it dims instead and stays connected.
+When idle the screen dims but stays on, and the doors stay live. Set how dim, and how soon, on the Settings page.
 
-On battery it also powers off after 30 minutes without use; press PWR to start it again. Change the time, or turn this off, with **Power off** on the Settings page.
+On battery the remote says goodbye and powers off after 30 minutes without use; press PWR to start it again. Change the time, or turn this off, with **Power off** on the Settings page. A shorter time makes the battery last longer.
+
+To save battery without powering off, tap PWR: the screen and Wi‑Fi go off. After waking, the buttons appear once the remote has rejoined Wi‑Fi and heard from the door.
 
 ## Updating
 

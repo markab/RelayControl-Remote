@@ -49,8 +49,6 @@ DoorView door_view(const DoorSnapshot &s) {
             if (s.status.obstruction) {
                 v.tone = TONE_PROBLEM;
                 snprintf(v.detail, sizeof(v.detail), "Obstruction");
-            } else if (moving(s.status) || s.status.state == RC_DOOR_STOPPED) {
-                snprintf(v.detail, sizeof(v.detail), "%d%% open", s.status.position);
             }
             return v;
     }

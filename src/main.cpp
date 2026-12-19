@@ -31,6 +31,7 @@ static const uint16_t LOW_BATT_OFF_MV = 3300;      // auto power-off threshold
 static const uint32_t BOOT_HOLD_MS = 3000;
 
 static bool dimmed = false;
+static uint32_t lastButton = 0;   // either button, or USB plugged in or out
 static uint32_t lowBattSince = 0;
 static AutoOff autoOff;
 
@@ -51,14 +52,13 @@ static void screen_off() {
     if (!power_battery().vbus && !update_on_trial()) net_suspend();
 }
 
+static void undim();
+
 static void screen_on() {
     setCpuFrequencyMhz(240);
     net_resume();    // rejoins in ~1-3 s; the doors are asked as soon as it's connected
     display_wake();
-    display_set_brightness(settings.brightness);
-    display_set_dimmed(false);
-    dimmed = false;
-    doors_set_pace(PACE_ACTIVE);
+    undim();
 }
 
 // Light-sleep for up to 150 ms with the screen off and Wi-Fi down. The PMU
@@ -77,17 +77,26 @@ static bool nap() {
     return tap;
 }
 
-static void shutdown_now() {
-    if (!display_is_awake()) screen_on();
-    sound_play(SND_SHUTDOWN);
+static void undim() {
+    setCpuFrequencyMhz(240);
+    display_set_brightness(settings.brightness);
+    display_set_dimmed(false);
+    doors_set_pace(PACE_ACTIVE);
+    dimmed = false;
+}
+
+static void shutdown_now(bool quiet = false) {
+    undim();
+    display_wake();   // says goodbye even if the screen was off
+    if (!quiet) sound_play(SND_SHUTDOWN);
     ui_play_shutdown();
-    sound_wait(1500);
+    if (!quiet) sound_wait(1500);
     power_off();
 }
 
 static void handle_power_events() {
     uint8_t ev = power_poll_events();
-    if (ev) autoOff.used(millis());
+    if (ev) autoOff.used(lastButton = millis());
     bool abortedHold = false;
     if ((ev & PWR_EVT_KEY_DOWN) && !(ev & PWR_EVT_KEY_UP)) keyDownAt = millis();
     if (ev & PWR_EVT_KEY_UP) {
@@ -117,16 +126,17 @@ static void handle_power_events() {
 
 static void handle_boot_button() {
     static uint32_t downAt = 0;
-    static bool holdFired = false;
+    static bool holdFired = false, wakeOnly = false;
     static Clicks clicks;
     bool down = digitalRead(BTN_BOOT) == LOW;
     uint32_t now = millis();
-    if (down) autoOff.used(now);
+    if (down) autoOff.used(lastButton = now);
     if (update_installing()) return;
 
     if (down && !downAt) {
         downAt = now;
         holdFired = false;
+        wakeOnly = dimmed;   // like a touch, the press that brightens the screen does only that
     } else if (down && !holdFired && now - downAt >= BOOT_HOLD_MS) {
         holdFired = true;
         clicks.cancel();
@@ -135,7 +145,7 @@ static void handle_boot_button() {
     } else if (!down && downAt) {
         if (!holdFired && now - downAt > 40) {
             if (!display_is_awake()) screen_on();
-            else clicks.click(now);
+            else if (!wakeOnly) clicks.click(now);
         }
         downAt = 0;
     }
@@ -152,7 +162,8 @@ static void handle_boot_button() {
     }
 }
 
-static void handle_idle(const BatteryInfo &b) {
+// Dims the screen when idle. Only PWR, or powering off, turns it off.
+static void handle_idle() {
     if (!display_is_awake()) return;
     // Keep the screen on while the setup screens are up.
     if (net_status().mode == NET_AP_PORTAL || update_installing()) return;
@@ -163,28 +174,23 @@ static void handle_idle(const BatteryInfo &b) {
         if (door_is_moving(doors_get(i).snap)) lastMoving = millis();
     if (lastMoving) autoOff.used(lastMoving);
     if (settings.dimSecs == 0) return;
-    uint32_t idle = min<uint32_t>(millis() - display_last_touch_ms(), millis() - lastMoving);
+    uint32_t now = millis();
+    uint32_t idle = min(min(now - display_last_touch_ms(), now - lastMoving), now - lastButton);
     uint32_t limit = settings.dimSecs * 1000UL;
-    if (b.vbus) {
-        // On USB: dim instead of switching off, so the doors can be seen at a glance.
-        if (idle >= limit && !dimmed) {
-            display_set_brightness(settings.dimBrightness);
-            display_set_dimmed(true);
-            ui_show_last_door();
-            doors_set_pace(PACE_DIMMED);
-            dimmed = true;
-        } else if (idle < limit && dimmed) {
-            display_set_brightness(settings.brightness);
-            display_set_dimmed(false);
-            doors_set_pace(PACE_ACTIVE);
-            dimmed = false;
-        }
-    } else if (idle >= limit) {
-        screen_off();
+    if (idle >= limit && !dimmed) {
+        // The doors stay live, so they can be seen at a glance.
+        display_set_brightness(settings.dimBrightness);
+        display_set_dimmed(true);
+        ui_show_last_door();
+        doors_set_pace(PACE_DIMMED);
+        setCpuFrequencyMhz(80);   // saves battery; little is being drawn
+        dimmed = true;
+    } else if (idle < limit && dimmed) {
+        undim();
     }
 }
 
-// Runs with the screen on or off. Silent: nobody is there to see or hear it.
+// Runs with the screen on or off. Without the sound: it may be the middle of the night.
 static void handle_auto_off() {
     uint32_t now = millis();
     // On USB there is no battery to save, and someone on the setup page is using the remote.
@@ -192,7 +198,7 @@ static void handle_auto_off() {
     autoOff.used(display_last_touch_ms());
     if (!autoOff.due(now, settings.offMins)) return;
     Serial.println("[power] not used for a while: off");
-    power_off();
+    shutdown_now(true);
 }
 
 static void handle_low_battery(const BatteryInfo &b) {
@@ -273,7 +279,7 @@ void loop() {
         ui_update(b, net_status());
         String result = net_take_setup_result();
         if (!result.isEmpty()) ui_flash_message(result.c_str());
-        handle_idle(b);
+        handle_idle();
     }
 
     lv_timer_handler();

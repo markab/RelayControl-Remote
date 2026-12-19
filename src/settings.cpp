@@ -15,6 +15,7 @@ void settings_load() {
     settings.offMins = p.getUShort("off", 30);
     settings.soundOn = p.getBool("snd", true);
     settings.volume = p.getUChar("vol", 60);
+    settings.name = p.getString("name", "");
     p.end();
     if (settings.brightness < 10) settings.brightness = 10;
     if (settings.dimBrightness < 2) settings.dimBrightness = 2;
@@ -30,5 +31,6 @@ void settings_save() {
     p.putUShort("off", settings.offMins);
     p.putBool("snd", settings.soundOn);
     p.putUChar("vol", settings.volume);
+    p.putString("name", settings.name);
     p.end();
 }
