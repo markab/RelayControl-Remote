@@ -1,12 +1,7 @@
-# ESP-IDF build output
+# Build output
+.pio/
 build/
-sdkconfig
-sdkconfig.old
-managed_components/
 dist/
-
-# Host tests
-test/host/build/
 
 # Signing keys and secrets: never commit
 *.pem
@@ -17,6 +12,5 @@ secrets/
 .vscode/
 .idea/
 .DS_Store
-
-# Node (simulator, tools)
 node_modules/
+__pycache__/
