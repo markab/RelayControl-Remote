@@ -1,0 +1,32 @@
+#include "settings.h"
+#include <Preferences.h>
+
+Settings settings;
+
+static const char *NS = "remote";
+
+void settings_load() {
+    Preferences p;
+    p.begin(NS, true);
+    settings.tz = p.getString("tz", "GMT0BST,M3.5.0/1,M10.5.0");
+    settings.brightness = p.getUChar("bright", 180);
+    settings.dimBrightness = p.getUChar("dimbr", 25);
+    settings.dimSecs = p.getUShort("dim", 30);
+    settings.soundOn = p.getBool("snd", true);
+    settings.volume = p.getUChar("vol", 60);
+    p.end();
+    if (settings.brightness < 10) settings.brightness = 10;
+    if (settings.dimBrightness < 2) settings.dimBrightness = 2;
+}
+
+void settings_save() {
+    Preferences p;
+    p.begin(NS, false);
+    p.putString("tz", settings.tz);
+    p.putUChar("bright", settings.brightness);
+    p.putUChar("dimbr", settings.dimBrightness);
+    p.putUShort("dim", settings.dimSecs);
+    p.putBool("snd", settings.soundOn);
+    p.putUChar("vol", settings.volume);
+    p.end();
+}
