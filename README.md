@@ -4,7 +4,7 @@ A battery-powered touchscreen remote for two [RelayControl](https://github.com/m
 
 <img src="docs/images/closed.png" width="190" alt="Closed, with a Hold to open button"> <img src="docs/images/holding.png" width="190" alt="A ring filling while the button is held"> <img src="docs/images/opening.png" width="190" alt="Opening, 42% open, with a Stop button"> <img src="docs/images/unreachable.png" width="190" alt="Can't reach, last seen open">
 
-**Status: first version, not yet run on the device.** It builds, and its tests pass on a computer (see [What has been tested](#what-has-been-tested)). The pictures above are drawn by the real screen code on a computer.
+**Status: first version, running on the device but not yet tried with a real door** (see [What has been tested](#what-has-been-tested)). The pictures above are drawn by the real screen code on a computer.
 
 ## Hardware
 
@@ -78,7 +78,9 @@ On a computer, on every push:
 - **The same client against two real RelayControl simulators**, including a controller restarting, going offline, and having the remote's key removed: `make -C test/host sim` (needs Node, and RelayControl checked out beside this repo with `npm ci` run in its `sim` folder)
 - **The real screens with a simulated finger**, which also draws every page into `tools/preview/build/out`: `make -C tools/preview`
 
-**Not tried on the device yet:** the display, touch, sound, battery and buttons with this firmware, the Wi‑Fi setup page, how quickly it reconnects after waking, battery life, and a real door.
+**Tried on the device:** the display, touch, the Wi‑Fi setup page, rejoining Wi‑Fi at startup, opening settings with BOOT, and powering off by itself on battery.
+
+**Not tried on the device yet:** a real door, sound, how quickly it reconnects after waking, and battery life.
 
 ## How it's put together
 
