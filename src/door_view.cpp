@@ -41,10 +41,10 @@ DoorView door_view(const DoorSnapshot &s) {
             v.title = state_title(s.status.state);
             v.position = s.status.position;
             switch (s.status.state) {
-                case RC_DOOR_CLOSED:  v.tone = TONE_CLOSED; v.canOpen = true; break;
-                case RC_DOOR_OPEN:    v.tone = TONE_OPEN; v.canClose = true; break;
-                case RC_DOOR_STOPPED: v.tone = TONE_STOPPED; v.canOpen = v.canClose = true; break;
-                default:              v.tone = TONE_MOVING; v.canStop = true; break;
+                case RC_DOOR_CLOSED:  v.tone = TONE_NORMAL; v.canOpen = true; break;
+                case RC_DOOR_OPEN:    v.tone = TONE_NORMAL; v.canClose = true; break;
+                case RC_DOOR_STOPPED: v.tone = TONE_NORMAL; v.canOpen = v.canClose = true; break;
+                default:              v.tone = TONE_NORMAL; v.canStop = true; break;
             }
             if (s.status.obstruction) {
                 v.tone = TONE_PROBLEM;

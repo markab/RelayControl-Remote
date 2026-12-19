@@ -23,7 +23,7 @@ struct DoorSnapshot {
     uint32_t ageMs;      // since that answer
 };
 
-enum DoorTone : uint8_t { TONE_GREY, TONE_CLOSED, TONE_MOVING, TONE_OPEN, TONE_STOPPED, TONE_PROBLEM };
+enum DoorTone : uint8_t { TONE_GREY, TONE_NORMAL, TONE_PROBLEM };
 
 struct DoorView {
     const char *title;   // "Closed", "Can't reach"

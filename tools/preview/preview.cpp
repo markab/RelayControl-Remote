@@ -156,7 +156,21 @@ static void test_gestures() {
     lift();
     run(700);
     tap(BX, BY);
+    press(BX, BY); run(800); lift(); run(500);
+    CHECK(sent.empty());                       // a tap, or letting go early, doesn't close either
+    press(BX, BY); run(600); save("holding-close"); run(2500); lift();
     CHECK(sent.size() == 1 && sent[0].second == RC_CMD_CLOSE);
+    sent.clear();
+
+    set(0, LINK_OK, RC_DOOR_STOPPED, 50); run(1000);   // both offered, side by side
+    press(BX - 88, BY); run(700);
+    finger.x = BX + 88; run(700); lift(); run(500);
+    CHECK(sent.empty());                       // sliding from one to the other starts again
+    press(BX + 88, BY); run(1300); lift();
+    CHECK(sent.size() == 1 && sent[0].second == RC_CMD_CLOSE);
+    sent.clear();
+    press(BX - 88, BY); run(1300); lift();
+    CHECK(sent.size() == 1 && sent[0].second == RC_CMD_OPEN);
     sent.clear();
     set(0, LINK_OK, RC_DOOR_OPENING, 98); run(1000);
     press(BX, BY); run(40);

@@ -187,10 +187,11 @@ static void garage_color(Garage &g, lv_color_t c) {
 // ---------------------------------------------------------------- door pages
 
 struct DoorPage {
-    lv_obj_t *ring, *holdRing, *name, *title, *detail, *status;
-    lv_obj_t *open, *close, *stop, *openText;
+    lv_obj_t *holdRing, *name, *title, *detail, *status;
+    lv_obj_t *open, *close, *stop, *openText, *closeText;
     Garage garage;
     Hold hold;
+    rc_door_cmd_t holdCmd = RC_CMD_OPEN;   // what is being held
     int buttons = -1;          // which are showing, as bits
     uint32_t buttonsAt = 0;    // since when
     int tone = -1;
@@ -204,22 +205,13 @@ static int lastDoor = 0;
 // opening) must not press the one now in its place.
 static const uint32_t BUTTON_SETTLE_MS = 600;
 
-static lv_color_t tone_color(DoorTone t) {
-    switch (t) {
-        case TONE_CLOSED:  return COL_OK;
-        case TONE_OPEN:
-        case TONE_STOPPED: return COL_WARN;
-        case TONE_MOVING:  return COL_ACCENT;
-        case TONE_PROBLEM: return COL_CRIT;
-        default:           return COL_MUTED;
-    }
-}
-
 static void hold_show(DoorPage &p) {
-    int pct = p.hold.percent();
-    show(p.holdRing, pct > 0);
-    lv_arc_set_value(p.holdRing, pct);
-    set_text(p.openText, p.hold.active ? "Keep holding" : "Hold to open");
+    bool opening = p.holdCmd == RC_CMD_OPEN;
+    show(p.holdRing, p.hold.percent() > 0);
+    lv_arc_set_value(p.holdRing, p.hold.percent());
+    lv_obj_set_style_arc_color(p.holdRing, opening ? COL_WARN : COL_OK, LV_PART_INDICATOR);
+    set_text(p.openText, p.hold.active && opening ? "Keep holding" : "Hold to open");
+    set_text(p.closeText, p.hold.active && !opening ? "Keep holding" : "Hold to close");
 }
 
 static void send_command(int i, rc_door_cmd_t cmd) {
@@ -228,17 +220,20 @@ static void send_command(int i, rc_door_cmd_t cmd) {
     doors_command(i, cmd);
 }
 
-static void open_cb(lv_event_t *e) {
+// Open and Close: press and hold.
+static void hold_cb(lv_event_t *e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     DoorPage &p = pages[i];
     switch (lv_event_get_code(e)) {
         case LV_EVENT_PRESSED:
-            if (millis() - p.buttonsAt >= BUTTON_SETTLE_MS) p.hold.press(millis());
+            if (millis() - p.buttonsAt < BUTTON_SETTLE_MS) break;
+            p.holdCmd = lv_event_get_target(e) == p.open ? RC_CMD_OPEN : RC_CMD_CLOSE;
+            p.hold.press(millis());
             break;
         case LV_EVENT_PRESSING:
             // Once a swipe begins LVGL still reports the button as pressed, so look for it here.
             if (lv_indev_get_scroll_obj(lv_indev_get_act())) p.hold.cancel();
-            else if (p.hold.still_down(millis())) send_command(i, RC_CMD_OPEN);
+            else if (p.hold.still_down(millis())) send_command(i, p.holdCmd);
             break;
         case LV_EVENT_RELEASED:
         case LV_EVENT_PRESS_LOST:   // slid off
@@ -249,11 +244,11 @@ static void open_cb(lv_event_t *e) {
     hold_show(p);
 }
 
-static void tap_cb(lv_event_t *e) {
+static void stop_cb(lv_event_t *e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     DoorPage &p = pages[i];
     if (millis() - p.buttonsAt < BUTTON_SETTLE_MS) return;
-    send_command(i, lv_event_get_target(e) == p.stop ? RC_CMD_STOP : RC_CMD_CLOSE);
+    send_command(i, RC_CMD_STOP);
 }
 
 static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_color_t color, lv_obj_t **label = nullptr) {
@@ -274,19 +269,18 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_color_t colo
 static void build_door(lv_obj_t *t, int i) {
     DoorPage &p = pages[i];
     void *id = (void *)(intptr_t)i;
-    p.ring = make_arc(t, 452, 20, COL_MUTED);
-    lv_arc_set_range(p.ring, 0, 100);
-    p.holdRing = make_arc(t, 402, 12, COL_WARN);
+    // Only there while a button is held: the picture shows how far open the door is.
+    p.holdRing = make_arc(t, 452, 20, COL_WARN);
     lv_arc_set_range(p.holdRing, 0, 100);
     lv_obj_add_flag(p.holdRing, LV_OBJ_FLAG_HIDDEN);
 
     p.name = make_label(t, &lv_font_montserrat_20, COL_TEXT);
     lv_label_set_long_mode(p.name, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(p.name, 250, 24);
-    lv_obj_align(p.name, LV_ALIGN_CENTER, 0, -142);
+    lv_obj_set_size(p.name, 230, 24);
+    lv_obj_align(p.name, LV_ALIGN_CENTER, 0, -160);
 
-    p.garage = make_garage(t, 104, 72);
-    lv_obj_align(p.garage.frame, LV_ALIGN_CENTER, 0, -84);
+    p.garage = make_garage(t, 150, 100);
+    lv_obj_align(p.garage.frame, LV_ALIGN_CENTER, 0, -92);
 
     p.title = make_label(t, &lv_font_montserrat_40, COL_TEXT);
     lv_obj_align(p.title, LV_ALIGN_CENTER, 0, -18);
@@ -294,12 +288,12 @@ static void build_door(lv_obj_t *t, int i) {
     lv_obj_align(p.detail, LV_ALIGN_TOP_MID, 0, 233 + 10);
 
     p.open = make_button(t, "Hold to open", COL_WARN, &p.openText);
-    for (lv_event_code_t c : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
-        lv_obj_add_event_cb(p.open, open_cb, c, id);
-    p.close = make_button(t, "Close", COL_OK);
-    lv_obj_add_event_cb(p.close, tap_cb, LV_EVENT_CLICKED, id);
+    p.close = make_button(t, "Hold to close", COL_OK, &p.closeText);
+    for (lv_obj_t *b : {p.open, p.close})
+        for (lv_event_code_t c : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+            lv_obj_add_event_cb(b, hold_cb, c, id);
     p.stop = make_button(t, "STOP", COL_CRIT);
-    lv_obj_add_event_cb(p.stop, tap_cb, LV_EVENT_CLICKED, id);
+    lv_obj_add_event_cb(p.stop, stop_cb, LV_EVENT_CLICKED, id);
 
     p.status = make_label(t, &lv_font_montserrat_20, COL_MUTED);
     lv_obj_align(p.status, LV_ALIGN_BOTTOM_MID, 0, -42);
@@ -316,27 +310,25 @@ static void update_door(int i, const String &statusBar) {
     set_text(p.status, statusBar.c_str());
     if (p.tone != v.tone) {
         p.tone = v.tone;
-        lv_obj_set_style_arc_color(p.ring, tone_color(v.tone), LV_PART_INDICATOR);
         lv_obj_set_style_text_color(p.title, v.tone == TONE_GREY ? COL_MUTED : COL_TEXT, 0);
+        lv_obj_set_style_text_color(p.detail, v.tone == TONE_PROBLEM ? COL_CRIT : COL_MUTED, 0);
     }
     if (p.live != (v.position >= 0)) {
         p.live = v.position >= 0;
         garage_color(p.garage, p.live ? COL_SOFT : COL_TRACK);   // greyed when only a memory
     }
-    int ring = v.position < 0 ? 0 : v.position;
-    if (lv_arc_get_value(p.ring) != ring) lv_arc_set_value(p.ring, ring);
     if (v.position >= 0) garage_set(p.garage, v.position);
 
     int buttons = (v.canOpen ? 1 : 0) | (v.canClose ? 2 : 0) | (v.canStop ? 4 : 0);
     if (buttons != p.buttons) {
         p.buttons = buttons;
         p.buttonsAt = millis();
-        if (!v.canOpen) p.hold.cancel();
+        p.hold.cancel();
         bool both = v.canOpen && v.canClose;
-        lv_obj_set_width(p.open, both ? 160 : 220);
-        lv_obj_set_width(p.close, both ? 104 : 220);
-        lv_obj_align(p.open, LV_ALIGN_CENTER, both ? -57 : 0, 84);
-        lv_obj_align(p.close, LV_ALIGN_CENTER, both ? 85 : 0, 84);
+        lv_obj_set_width(p.open, both ? 166 : 220);
+        lv_obj_set_width(p.close, both ? 166 : 220);
+        lv_obj_align(p.open, LV_ALIGN_CENTER, both ? -88 : 0, 84);
+        lv_obj_align(p.close, LV_ALIGN_CENTER, both ? 88 : 0, 84);
         lv_obj_align(p.stop, LV_ALIGN_CENTER, 0, 84);
         show(p.open, v.canOpen);
         show(p.close, v.canClose);
