@@ -12,6 +12,7 @@ struct DoorInfo {
     DoorSnapshot snap;
     char name[RC_NAME_MAX + 1];   // the controller's name once known, else "Door 1"
     bool busy;                    // a command is waiting or being sent
+    uint32_t checkSeq;    // goes up each time the controller has been asked, whatever the answer
     uint32_t resultSeq;           // goes up when a command finishes
     rc_result_t result;
     char error[96];

@@ -140,8 +140,8 @@ static void handle_boot_button() {
     } else if (n == 2 && net_status().mode != NET_AP_PORTAL) {   // not behind the setup screen
         ui_show_settings();
     } else {
+        ui_show_checking();
         doors_refresh();
-        ui_flash_message(LV_SYMBOL_REFRESH " Checking doors");
     }
 }
 

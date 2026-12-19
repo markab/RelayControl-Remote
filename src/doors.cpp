@@ -21,6 +21,7 @@ struct Door {
     bool cmdWaiting, cmdSending;
     rc_door_cmd_t cmd;
     int64_t cmdSendBy;
+    uint32_t checkSeq;
     uint32_t resultSeq;
     rc_result_t result;
     char error[96];
@@ -161,6 +162,7 @@ static void door_task(void *arg) {
             rc_status_t st = {};
             rc_result_t r = rc_client_status(&d.client, &st);
             Lock l;
+            d.checkSeq++;
             if (version == d.cfgVersion) {
                 d.link = link_of(r);
                 if (r == RC_OK) {
@@ -172,6 +174,7 @@ static void door_task(void *arg) {
             wait = d.cmdWaiting ? 0 : wait_ms(d);
         } else {
             Lock l;
+            d.checkSeq++;
             if (version == d.cfgVersion) d.link = !cfg.set ? LINK_NOT_SET_UP : millis() - activeSince < JOIN_MS ? LINK_WAITING : LINK_NO_WIFI;
             wait = cfg.set && pace != PACE_OFF ? 250 : 15000;
         }
@@ -199,6 +202,7 @@ DoorInfo doors_get(int i) {
     if (d.known && d.status.name[0]) door_plain_name(d.status.name, o.name, sizeof(o.name));
     else snprintf(o.name, sizeof(o.name), "Door %d", i + 1);
     o.busy = d.cmdWaiting || d.cmdSending;
+    o.checkSeq = d.checkSeq;
     o.resultSeq = d.resultSeq;
     o.result = d.result;
     strlcpy(o.error, d.error, sizeof(o.error));

@@ -353,8 +353,16 @@ static void update_face(DoorFace &f, const DoorInfo &d, const DoorView &v) {
     if (v.position >= 0) garage_set(f.garage, v.position);
 }
 
+static bool checking = false;
+
+static void set_status(DoorPage &p, const char *text) {
+    if (strcmp(lv_label_get_text(p.status), text) == 0) return;
+    lv_obj_set_style_text_font(p.status, checking ? &lv_font_montserrat_16 : &lv_font_montserrat_20, 0);
+    lv_label_set_text(p.status, text);
+}
+
 static void update_buttons(DoorPage &p, const BothView &v, const String &statusBar) {
-    set_text(p.status, statusBar.c_str());
+    set_status(p, statusBar.c_str());
     int buttons = (v.canOpen ? 1 : 0) | (v.canClose ? 2 : 0) | (v.canStop ? 4 : 0);
     if (buttons == p.buttons) return;
     p.buttons = buttons;
@@ -395,11 +403,29 @@ static void report_results(const DoorInfo *d) {
     if (failed || sentOk) sound_play(failed ? SND_ALERT : SND_SENT);
 }
 
-static void update_doors(const String &statusBar) {
+// BOOT was tapped: the status line says "Checking..." until each door has been asked. Long
+// enough to be read, as the answers usually come at once; never for good.
+static uint32_t checkingSince = 0, checkingSeq[DOOR_COUNT];
+
+void ui_show_checking() {
+    checking = true;
+    checkingSince = millis();
+    for (int i = 0; i < DOOR_COUNT; i++) checkingSeq[i] = doors_get(i).checkSeq;
+    for (DoorPage &p : pages) set_status(p, LV_SYMBOL_REFRESH " Checking...");   // now, not at the next update
+}
+
+static void update_doors(const String &usualStatus) {
     DoorInfo d[DOOR_COUNT];
     DoorView v[DOOR_COUNT];
+    bool asked = true;
     for (int i = 0; i < DOOR_COUNT; i++) {
         d[i] = doors_get(i);
+        asked = asked && d[i].checkSeq != checkingSeq[i];
+    }
+    uint32_t shown = millis() - checkingSince;
+    if ((asked && shown >= 800) || shown > 12000) checking = false;
+    String statusBar = checking ? String(LV_SYMBOL_REFRESH " Checking...") : usualStatus;
+    for (int i = 0; i < DOOR_COUNT; i++) {
         v[i] = door_view(d[i].snap);
         update_face(faces[i], d[i], v[i]);
         update_face(smallFaces[i], d[i], v[i]);

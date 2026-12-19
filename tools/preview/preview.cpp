@@ -197,6 +197,31 @@ static void check_ring(bool fromLeft) {
     }
 }
 
+static void test_checking() {
+    lv_obj_t *page0 = lv_obj_get_child(lv_obj_get_child(lv_scr_act(), 0), 0);
+    auto says = [&] {   // is "Checking" anywhere on the page
+        for (uint32_t i = 0; i < lv_obj_get_child_cnt(page0); i++) {
+            lv_obj_t *c = lv_obj_get_child(page0, i);
+            if (lv_obj_check_type(c, &lv_label_class) && strstr(lv_label_get_text(c), "Checking")) return true;
+        }
+        return false;
+    };
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000);
+    CHECK(!says());
+    ui_show_checking(); CHECK(says());
+    run(300); save("checking");
+    door[0].checkSeq++; run(1500);
+    CHECK(says());                             // the other hasn't answered
+    door[1].checkSeq++; run(100);
+    CHECK(!says());
+    ui_show_checking(); door[0].checkSeq++; door[1].checkSeq++; run(400);
+    CHECK(says());                             // answered at once: still readable
+    run(600);
+    CHECK(!says());
+    ui_show_checking(); run(13000);
+    CHECK(!says());                            // not for good
+}
+
 static void test_gestures() {
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000);
     check_ring(true);
@@ -287,6 +312,7 @@ int main(int argc, char **argv) {
     CHECK(!ui_in_settings());   // just started: no page chosen or swiped to yet
     test_pages();
     test_both();
+    test_checking();
     test_gestures();
 
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");
