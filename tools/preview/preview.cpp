@@ -90,6 +90,7 @@ static void tap(int x, int y) { press(x, y); run(80); lift(); }
 
 static const int BX = 233, BY = 233 + 84;   // the middle of the button
 
+static const int BOTH = DOOR_COUNT, SETTINGS = DOOR_COUNT + 1;
 static int page() { return lv_obj_get_x(lv_tileview_get_tile_act(lv_obj_get_child(lv_scr_act(), 0))) / LCD_WIDTH; }
 // To the next page (dir 1) or the one before (dir -1), clear of buttons and sliders.
 static void swipe(int dir) {
@@ -103,19 +104,67 @@ static void test_pages() {
     ui_show_last_door(); run(100);
     CHECK(page() == 0 && !ui_in_settings());
     swipe(1); CHECK(page() == 1);
-    for (int i = 0; i < 3; i++) { swipe(1); CHECK(page() == 1); }   // settings can't be nudged open
+    swipe(1); CHECK(page() == BOTH);
+    for (int i = 0; i < 3; i++) { swipe(1); CHECK(page() == BOTH); }   // settings can't be nudged open
     ui_show_settings(); run(100);
-    CHECK(ui_in_settings() && page() == DOOR_COUNT);
-    swipe(-1); CHECK(page() == DOOR_COUNT);                         // nor a door from settings
+    CHECK(ui_in_settings() && page() == SETTINGS);
+    swipe(-1); CHECK(page() == SETTINGS);                         // nor a door from settings
     Settings before = settings;
-    swipe(1); CHECK(page() == DOOR_COUNT + 1);
+    swipe(1); CHECK(page() == SETTINGS + 1);
     CHECK(settings.brightness == before.brightness && settings.dimBrightness == before.dimBrightness &&
           settings.dimSecs == before.dimSecs && settings.offMins == before.offMins);
-    swipe(-1); CHECK(page() == DOOR_COUNT);
+    swipe(-1); CHECK(page() == SETTINGS);
     ui_show_last_door(); run(100);
-    CHECK(page() == 1);                                             // the door it came from
+    CHECK(page() == BOTH);                                          // the page it came from
+    swipe(-1); CHECK(page() == 1);
     swipe(-1); CHECK(page() == 0);
     CHECK(sent.empty());
+}
+
+static int sent_to(rc_door_cmd_t c) {   // which doors got exactly this, as bits; -1 if anything else was sent
+    int to = 0;
+    for (auto &s : sent) {
+        if (s.second != c || to & 1 << s.first) return -1;
+        to |= 1 << s.first;
+    }
+    sent.clear();
+    return to;
+}
+static void hold(int x) { press(x, BY); run(1300); lift(); run(100); }
+
+static void test_both() {
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), BOTH, 0, LV_ANIM_OFF);
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); set(1, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("both-closed");
+    tap(BX, BY);
+    CHECK(sent.empty());
+    press(BX, BY); run(600); save("both-holding"); run(700); lift(); run(100);
+    CHECK(sent_to(RC_CMD_OPEN) == 3);
+    // The first to say it is moving brings up Stop, which must stop the other as well.
+    set(0, LINK_OK, RC_DOOR_OPENING, 5); run(1000);
+    tap(BX, BY);
+    CHECK(sent_to(RC_CMD_STOP) == 3);
+    run(6000);
+    tap(BX, BY);
+    CHECK(sent_to(RC_CMD_STOP) == 1);          // long after, only the one that is moving
+    set(0, LINK_OK, RC_DOOR_OPENING, 40); set(1, LINK_OK, RC_DOOR_OPENING, 55); run(1000); save("both-opening");
+    tap(BX, BY);
+    CHECK(sent_to(RC_CMD_STOP) == 3);
+    set(0, LINK_OK, RC_DOOR_OPEN, 100); set(1, LINK_OK, RC_DOOR_OPEN, 100); run(1000);
+    hold(BX);
+    CHECK(sent_to(RC_CMD_CLOSE) == 3);
+    set(0, LINK_OK, RC_DOOR_OPEN, 100); set(1, LINK_OK, RC_DOOR_CLOSED, 0); run(6000); save("both-mixed");
+    hold(BX - 88);
+    CHECK(sent_to(RC_CMD_OPEN) == 2);          // only the closed one
+    hold(BX + 88);
+    CHECK(sent_to(RC_CMD_CLOSE) == 1);         // only the open one
+    set(1, LINK_UNREACHABLE, RC_DOOR_CLOSED, 0, true, 60000); run(1000); save("both-one-unreachable");
+    hold(BX);
+    CHECK(sent.empty());                       // not "both" if one can't be reached
+    door[0].result = door[1].result = RC_NO_REPLY; door[0].resultSeq++; door[1].resultSeq++;
+    run(200); save("both-failed"); run(3000);
+    set(1, LINK_NOT_SET_UP, RC_DOOR_CLOSED, 0, false); run(1000); save("both-one-set-up");
+    set(1, LINK_OK, RC_DOOR_OPENING, 42);
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(1000);
 }
 
 static void test_gestures() {
@@ -203,6 +252,7 @@ int main(int argc, char **argv) {
     ui_init();
     CHECK(!ui_in_settings());   // just started: no page chosen or swiped to yet
     test_pages();
+    test_both();
     test_gestures();
 
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");
@@ -220,7 +270,7 @@ int main(int argc, char **argv) {
     run(3000);
     lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
     const char *names[] = {"settings", "sound", "wifi", "battery", "device"};
-    for (int i = 0; i < 5; i++) { lv_obj_set_tile_id(tv, DOOR_COUNT + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
+    for (int i = 0; i < 5; i++) { lv_obj_set_tile_id(tv, SETTINGS + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
     net.mode = NET_AP_PORTAL; run(1000); save("setup");
 
     printf("preview: %d failed\n", failures);

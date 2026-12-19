@@ -404,6 +404,20 @@ static void test_view() {
     CHECK(!door_result_text(RC_OK, ""));
     CHECK(!strcmp(door_result_text(RC_REFUSED, "Busy"), "Busy"));
 
+    auto both = [](const DoorSnapshot &a, const DoorSnapshot &b) {
+        BothView v = both_view(door_view(a), door_view(b)), w = both_view(door_view(b), door_view(a));
+        CHECK(v.canOpen == w.canOpen && v.canClose == w.canClose && v.canStop == w.canStop);
+        return v.canOpen | v.canClose << 1 | v.canStop << 2;
+    };
+    DoorSnapshot closed = snap(LINK_OK, RC_DOOR_CLOSED, 0), open = snap(LINK_OK, RC_DOOR_OPEN, 100);
+    CHECK(both(closed, closed) == 1 && both(open, open) == 2 && both(closed, open) == 3);
+    CHECK(both(closed, snap(LINK_OK, RC_DOOR_STOPPED, 50)) == 3);
+    CHECK(both(closed, snap(LINK_OK, RC_DOOR_CLOSING, 50)) == 4);   // one moving: only Stop
+    for (int l = LINK_NOT_SET_UP; l <= LINK_ERROR; l++)
+        if (l != LINK_OK) CHECK(both(closed, snap((DoorLink)l, RC_DOOR_CLOSED, 0)) == 0);
+    CHECK(both(closed, off) == 0);
+    CHECK(both(snap(LINK_UNREACHABLE, RC_DOOR_OPENING, 10, 5000), closed) == 4);
+
     char n[RC_NAME_MAX + 1];
     door_plain_name("Mark\xE2\x80\x99s caf\xC3\xA9 \xE2\x80\x93 Gar\xC3\xA5ge \xF0\x9F\x9A\x97", n, sizeof(n));
     CHECK(!strcmp(n, "Mark's cafe - Garage ?"));

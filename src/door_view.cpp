@@ -65,6 +65,14 @@ DoorView door_view(const DoorSnapshot &s) {
     return v;
 }
 
+BothView both_view(const DoorView &a, const DoorView &b) {
+    BothView v = {false, false, a.canStop || b.canStop};
+    bool ready = a.position >= 0 && b.position >= 0 && !v.canStop;
+    v.canOpen = ready && (a.canOpen || b.canOpen);
+    v.canClose = ready && (a.canClose || b.canClose);
+    return v;
+}
+
 const char *door_result_text(rc_result_t r, const char *controllerError) {
     switch (r) {
         case RC_OK:           return nullptr;

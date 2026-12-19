@@ -29,7 +29,7 @@ struct DoorView {
     const char *title;   // "Closed", "Can't reach"
     char detail[64];     // "42% open", "Last seen: Open"
     DoorTone tone;
-    int position;        // percent open for the ring and the picture; -1: not known
+    int position;        // percent open, for the picture; -1: not known
     bool canOpen, canClose, canStop;
 };
 
@@ -39,6 +39,11 @@ static const uint32_t DOOR_FRESH_MS = 12000;
 static const uint32_t DOOR_STOP_GRACE_MS = 30000;
 
 DoorView door_view(const DoorSnapshot &s);
+
+// The page that works both doors at once. Open and Close need a live answer from both and
+// neither moving, so "both" always means both; each goes to the doors not already there.
+struct BothView { bool canOpen, canClose, canStop; };
+BothView both_view(const DoorView &a, const DoorView &b);
 bool door_is_moving(const DoorSnapshot &s);   // and the answer is fresh
 // Toast for a command's result; nullptr when it was accepted.
 const char *door_result_text(rc_result_t r, const char *controllerError);

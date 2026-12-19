@@ -2,7 +2,7 @@
 
 A battery-powered touchscreen remote for two [RelayControl](https://github.com/markab/RelayControl) garage door controllers. It shows each door's live state and opens, closes and stops it over your own Wi‑Fi, without Apple Home or Alexa.
 
-<img src="docs/images/closed.png" width="190" alt="Closed, with a Hold to open button"> <img src="docs/images/holding.png" width="190" alt="A ring filling while the button is held"> <img src="docs/images/opening.png" width="190" alt="Opening, 42% open, with a Stop button"> <img src="docs/images/unreachable.png" width="190" alt="Can't reach, last seen open">
+<img src="docs/images/closed.png" width="190" alt="Closed, with a Hold to open button"> <img src="docs/images/holding.png" width="190" alt="A ring filling while the button is held"> <img src="docs/images/opening.png" width="190" alt="Opening, 42% open, with a Stop button"> <img src="docs/images/unreachable.png" width="190" alt="Can't reach, last seen open"> <img src="docs/images/both.png" width="190" alt="Both doors opening, with a Stop both button">
 
 **Status: first version, running on the device but not yet tried with a real door** (see [What has been tested](#what-has-been-tested)). The pictures above are drawn by the real screen code on a computer.
 
@@ -14,10 +14,11 @@ Each controller needs RelayControl 0.1.3 or later.
 
 ## Using it
 
-One page per door. Swipe sideways for the other door. Double-click BOOT, the small button, for the Settings, Sound, Wi‑Fi, Battery and Device pages; press it once to go back. Swiping never moves between doors and settings.
+One page per door, then one for both at once. Swipe sideways to move between them. Double-click BOOT, the small button, for the Settings, Sound, Wi‑Fi, Battery and Device pages; press it once to go back. Swiping never moves between doors and settings.
 
 - **Open** and **Close:** press and hold for a second, until the ring around the edge fills: clockwise to open, anticlockwise to close. Letting go, sliding off or swiping cancels it.
 - **Stop:** a tap.
+- **Both doors:** the third page opens, closes or stops both with one button. Open and Close need both doors answering and neither moving, and only move a door that isn't already there. Stop is offered if either is moving.
 - **The picture** shows how far open the door is.
 - **Can't reach:** the last known state is shown greyed, and Open and Close are not offered. Stop stays for up to 30 seconds if the door was last seen moving.
 - **"No reply: check the door":** the command was sent but no answer came back, so the door may or may not have moved. It is never sent again by itself.

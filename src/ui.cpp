@@ -20,7 +20,9 @@
 #define COL_OK        lv_color_hex(0x5DB075)
 #define COL_INK       lv_color_hex(0x0E1113)   // text on a coloured button
 
-static const int FIRST_SETTINGS_TILE = DOOR_COUNT;
+static const int BOTH = DOOR_COUNT;             // the page after the doors' own: both at once
+static const int DOOR_PAGES = DOOR_COUNT + 1;
+static const int FIRST_SETTINGS_TILE = DOOR_PAGES;
 static lv_obj_t *tv;
 
 // Battery, device, Wi-Fi, sound and settings pages
@@ -38,6 +40,7 @@ static lv_obj_t *sldBright, *lblBright, *sldDimLevel, *lblDimLevel, *sldDim, *sl
 // Overlays
 static lv_obj_t *setupLayer, *setupTitle, *setupBody, *setupQr;
 static lv_obj_t *toast;
+static const uint32_t TOAST_MS = 2500;
 static lv_timer_t *toastTimer = nullptr;
 static String lastQr;
 
@@ -186,24 +189,33 @@ static void garage_color(Garage &g, lv_color_t c) {
 
 // ---------------------------------------------------------------- door pages
 
-struct DoorPage {
-    lv_obj_t *holdRing, *name, *title, *detail, *status;
-    lv_obj_t *open, *close, *stop, *openText, *closeText;
+// One door as drawn: large on its own page, small beside the other on the Both page.
+struct DoorFace {
+    lv_obj_t *name, *title, *detail;
     Garage garage;
+    int tone = -1;
+    bool live = true;
+};
+
+struct DoorPage {
+    lv_obj_t *holdRing, *status;
+    lv_obj_t *open, *close, *stop, *openText, *closeText;
     Hold hold;
     rc_door_cmd_t holdCmd = RC_CMD_OPEN;   // what is being held
     int buttons = -1;          // which are showing, as bits
     uint32_t buttonsAt = 0;    // since when
-    int tone = -1;
-    bool live = true;
-    uint32_t seenResult = 0;
 };
-static DoorPage pages[DOOR_COUNT];
+static DoorPage pages[DOOR_PAGES];
+static DoorFace faces[DOOR_COUNT], smallFaces[DOOR_COUNT];
 static int lastDoor = 0;
 
 // A tap meant for a button that has just been replaced (Stop, as the door finishes
 // opening) must not press the one now in its place.
 static const uint32_t BUTTON_SETTLE_MS = 600;
+// A door told to move this recently may not say it is moving yet: Stop on the Both page
+// includes it.
+static const uint32_t JUST_SENT_MS = 5000;
+static uint32_t movedAt[DOOR_COUNT];   // when it was last told to open or close; 0: never
 
 static void hold_show(DoorPage &p) {
     bool opening = p.holdCmd == RC_CMD_OPEN;
@@ -220,7 +232,10 @@ static void send_command(int i, rc_door_cmd_t cmd) {
     DoorView v = door_view(doors_get(i).snap);   // as it is now, not as last drawn
     if (cmd == RC_CMD_OPEN ? !v.canOpen : cmd == RC_CMD_CLOSE ? !v.canClose : !v.canStop) return;
     doors_command(i, cmd);
+    if (cmd != RC_CMD_STOP) movedAt[i] = millis() | 1;
 }
+
+static void page_command(int page, rc_door_cmd_t cmd);
 
 // Open and Close: press and hold.
 static void hold_cb(lv_event_t *e) {
@@ -235,7 +250,7 @@ static void hold_cb(lv_event_t *e) {
         case LV_EVENT_PRESSING:
             // Once a swipe begins LVGL still reports the button as pressed, so look for it here.
             if (lv_indev_get_scroll_obj(lv_indev_get_act())) p.hold.cancel();
-            else if (p.hold.still_down(millis())) send_command(i, p.holdCmd);
+            else if (p.hold.still_down(millis())) page_command(i, p.holdCmd);
             break;
         case LV_EVENT_RELEASED:
         case LV_EVENT_PRESS_LOST:   // slid off
@@ -246,11 +261,25 @@ static void hold_cb(lv_event_t *e) {
     hold_show(p);
 }
 
+// From a page's button: to its door, or to both.
+static void page_command(int page, rc_door_cmd_t cmd) {
+    if (page != BOTH) {
+        send_command(page, cmd);
+        return;
+    }
+    BothView v = both_view(door_view(doors_get(0).snap), door_view(doors_get(1).snap));
+    if (cmd == RC_CMD_OPEN ? !v.canOpen : cmd == RC_CMD_CLOSE ? !v.canClose : !v.canStop) return;
+    for (int i = 0; i < DOOR_COUNT; i++) {
+        if (cmd == RC_CMD_STOP && movedAt[i] && millis() - movedAt[i] < JUST_SENT_MS) doors_command(i, cmd);
+        else send_command(i, cmd);
+    }
+}
+
 static void stop_cb(lv_event_t *e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     DoorPage &p = pages[i];
     if (millis() - p.buttonsAt < BUTTON_SETTLE_MS) return;
-    send_command(i, RC_CMD_STOP);
+    page_command(i, RC_CMD_STOP);
 }
 
 static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_color_t color, lv_obj_t **label = nullptr) {
@@ -268,7 +297,23 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_color_t colo
     return b;
 }
 
-static void build_door(lv_obj_t *t, int i) {
+static void build_face(lv_obj_t *t, DoorFace &f, bool small, int x) {
+    f.name = make_label(t, &lv_font_montserrat_20, COL_TEXT);
+    lv_label_set_long_mode(f.name, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(f.name, small ? 160 : 230, 24);
+    lv_obj_align(f.name, LV_ALIGN_CENTER, x, small ? -122 : -160);
+
+    f.garage = small ? make_garage(t, 130, 88) : make_garage(t, 150, 100);
+    lv_obj_align(f.garage.frame, LV_ALIGN_CENTER, x, small ? -62 : -92);
+
+    f.title = make_label(t, small ? &lv_font_montserrat_28 : &lv_font_montserrat_40, COL_TEXT);
+    lv_obj_align(f.title, LV_ALIGN_CENTER, x, small ? 0 : -18);
+    f.detail = make_label(t, small ? &lv_font_montserrat_16 : &lv_font_montserrat_20, COL_MUTED);
+    if (small) lv_obj_set_width(f.detail, 168);   // wraps
+    lv_obj_align(f.detail, LV_ALIGN_TOP_MID, x, 233 + (small ? 18 : 10));
+}
+
+static void build_door_page(lv_obj_t *t, int i) {
     DoorPage &p = pages[i];
     void *id = (void *)(intptr_t)i;
     // Only there while a button is held: the picture shows how far open the door is.
@@ -276,74 +321,92 @@ static void build_door(lv_obj_t *t, int i) {
     lv_arc_set_range(p.holdRing, 0, 100);
     lv_obj_add_flag(p.holdRing, LV_OBJ_FLAG_HIDDEN);
 
-    p.name = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_label_set_long_mode(p.name, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(p.name, 230, 24);
-    lv_obj_align(p.name, LV_ALIGN_CENTER, 0, -160);
-
-    p.garage = make_garage(t, 150, 100);
-    lv_obj_align(p.garage.frame, LV_ALIGN_CENTER, 0, -92);
-
-    p.title = make_label(t, &lv_font_montserrat_40, COL_TEXT);
-    lv_obj_align(p.title, LV_ALIGN_CENTER, 0, -18);
-    p.detail = make_label(t, &lv_font_montserrat_20, COL_MUTED);
-    lv_obj_align(p.detail, LV_ALIGN_TOP_MID, 0, 233 + 10);
+    if (i != BOTH) build_face(t, faces[i], false, 0);
+    else
+        for (int d = 0; d < DOOR_COUNT; d++) build_face(t, smallFaces[d], true, d ? 86 : -86);
 
     p.open = make_button(t, "Hold to open", COL_WARN, &p.openText);
     p.close = make_button(t, "Hold to close", COL_OK, &p.closeText);
     for (lv_obj_t *b : {p.open, p.close})
         for (lv_event_code_t c : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
             lv_obj_add_event_cb(b, hold_cb, c, id);
-    p.stop = make_button(t, "STOP", COL_CRIT);
+    p.stop = make_button(t, i == BOTH ? "STOP BOTH" : "STOP", COL_CRIT);
     lv_obj_add_event_cb(p.stop, stop_cb, LV_EVENT_CLICKED, id);
 
     p.status = make_label(t, &lv_font_montserrat_20, COL_MUTED);
     lv_obj_align(p.status, LV_ALIGN_BOTTOM_MID, 0, -42);
 }
 
-static void update_door(int i, const String &statusBar) {
-    DoorPage &p = pages[i];
-    DoorInfo d = doors_get(i);
-    DoorView v = door_view(d.snap);
+static void update_face(DoorFace &f, const DoorInfo &d, const DoorView &v) {
+    set_text(f.name, d.name);
+    set_text(f.title, v.title);
+    set_text(f.detail, d.busy ? "Sending..." : v.detail);
+    if (f.tone != v.tone) {
+        f.tone = v.tone;
+        lv_obj_set_style_text_color(f.title, v.tone == TONE_GREY ? COL_MUTED : COL_TEXT, 0);
+        lv_obj_set_style_text_color(f.detail, v.tone == TONE_PROBLEM ? COL_CRIT : COL_MUTED, 0);
+    }
+    if (f.live != (v.position >= 0)) {
+        f.live = v.position >= 0;
+        garage_color(f.garage, f.live ? COL_SOFT : COL_TRACK);   // greyed when only a memory
+    }
+    if (v.position >= 0) garage_set(f.garage, v.position);
+}
 
-    set_text(p.name, d.name);
-    set_text(p.title, v.title);
-    set_text(p.detail, d.busy ? "Sending..." : v.detail);
+static void update_buttons(DoorPage &p, const BothView &v, const String &statusBar) {
     set_text(p.status, statusBar.c_str());
-    if (p.tone != v.tone) {
-        p.tone = v.tone;
-        lv_obj_set_style_text_color(p.title, v.tone == TONE_GREY ? COL_MUTED : COL_TEXT, 0);
-        lv_obj_set_style_text_color(p.detail, v.tone == TONE_PROBLEM ? COL_CRIT : COL_MUTED, 0);
-    }
-    if (p.live != (v.position >= 0)) {
-        p.live = v.position >= 0;
-        garage_color(p.garage, p.live ? COL_SOFT : COL_TRACK);   // greyed when only a memory
-    }
-    if (v.position >= 0) garage_set(p.garage, v.position);
-
     int buttons = (v.canOpen ? 1 : 0) | (v.canClose ? 2 : 0) | (v.canStop ? 4 : 0);
-    if (buttons != p.buttons) {
-        p.buttons = buttons;
-        p.buttonsAt = millis();
-        p.hold.cancel();
-        bool both = v.canOpen && v.canClose;
-        lv_obj_set_width(p.open, both ? 166 : 220);
-        lv_obj_set_width(p.close, both ? 166 : 220);
-        lv_obj_align(p.open, LV_ALIGN_CENTER, both ? -88 : 0, 84);
-        lv_obj_align(p.close, LV_ALIGN_CENTER, both ? 88 : 0, 84);
-        lv_obj_align(p.stop, LV_ALIGN_CENTER, 0, 84);
-        show(p.open, v.canOpen);
-        show(p.close, v.canClose);
-        show(p.stop, v.canStop);
-        hold_show(p);
-    }
+    if (buttons == p.buttons) return;
+    p.buttons = buttons;
+    p.buttonsAt = millis();
+    p.hold.cancel();
+    bool both = v.canOpen && v.canClose;
+    lv_obj_set_width(p.open, both ? 166 : 220);
+    lv_obj_set_width(p.close, both ? 166 : 220);
+    lv_obj_align(p.open, LV_ALIGN_CENTER, both ? -88 : 0, 84);
+    lv_obj_align(p.close, LV_ALIGN_CENTER, both ? 88 : 0, 84);
+    lv_obj_align(p.stop, LV_ALIGN_CENTER, 0, 84);
+    show(p.open, v.canOpen);
+    show(p.close, v.canClose);
+    show(p.stop, v.canStop);
+    hold_show(p);
+}
 
-    if (d.resultSeq != p.seenResult) {
-        p.seenResult = d.resultSeq;
-        const char *wrong = door_result_text(d.result, d.error);
-        sound_play(wrong ? SND_ALERT : SND_SENT);
-        if (wrong) ui_flash_message(wrong);
+// Says what became of each command. Both doors can fail together, so neither message may
+// hide the other, and each says which door it means.
+static void report_results(const DoorInfo *d) {
+    static uint32_t seen[DOOR_COUNT], wrongAt[DOOR_COUNT];
+    static String wrong[DOOR_COUNT];
+    bool failed = false, sentOk = false;
+    for (int i = 0; i < DOOR_COUNT; i++) {
+        if (d[i].resultSeq == seen[i]) continue;
+        seen[i] = d[i].resultSeq;
+        const char *w = door_result_text(d[i].result, d[i].error);
+        wrong[i] = w ? String(d[i].name) + "\n" + w : String();
+        wrongAt[i] = millis();
+        (w ? failed : sentOk) = true;
     }
+    if (failed) {
+        String all;
+        for (int i = 0; i < DOOR_COUNT; i++)
+            if (!wrong[i].isEmpty() && millis() - wrongAt[i] < TOAST_MS) all += String(all.isEmpty() ? "" : "\n") + wrong[i];
+        ui_flash_message(all.c_str());
+    }
+    if (failed || sentOk) sound_play(failed ? SND_ALERT : SND_SENT);
+}
+
+static void update_doors(const String &statusBar) {
+    DoorInfo d[DOOR_COUNT];
+    DoorView v[DOOR_COUNT];
+    for (int i = 0; i < DOOR_COUNT; i++) {
+        d[i] = doors_get(i);
+        v[i] = door_view(d[i].snap);
+        update_face(faces[i], d[i], v[i]);
+        update_face(smallFaces[i], d[i], v[i]);
+        update_buttons(pages[i], {v[i].canOpen, v[i].canClose, v[i].canStop}, statusBar);
+    }
+    update_buttons(pages[BOTH], both_view(v[0], v[1]), statusBar);
+    report_results(d);
 }
 
 // ---------------------------------------------------------------- other pages
@@ -711,12 +774,12 @@ void ui_init() {
         // Doors and settings are separate runs of pages: no swipe crosses between them.
         bool first = i == 0 || i == FIRST_SETTINGS_TILE, last = i == FIRST_SETTINGS_TILE - 1 || i == n - 1;
         lv_obj_t *t = lv_tileview_add_tile(tv, i, 0, (lv_dir_t)((first ? 0 : LV_DIR_LEFT) | (last ? 0 : LV_DIR_RIGHT)));
-        if (i < FIRST_SETTINGS_TILE) build_door(t, i);
+        if (i < FIRST_SETTINGS_TILE) build_door_page(t, i);
         else build[i - FIRST_SETTINGS_TILE](t);
     }
     lv_obj_add_event_cb(tv, [](lv_event_t *) {
         lv_coord_t x = lv_obj_get_x(lv_tileview_get_tile_act(tv)) / LCD_WIDTH;
-        if (x < DOOR_COUNT) lastDoor = x;
+        if (x < DOOR_PAGES) lastDoor = x;
     }, LV_EVENT_VALUE_CHANGED, NULL);
 
     ui_show_last_door();   // LVGL has no current page, and no swipe limits, until one is set
@@ -806,7 +869,7 @@ void ui_update(const BatteryInfo &b, const NetStatus &n) {
     if (n.mode == NET_CONNECTED) bar += LV_SYMBOL_WIFI "   ";
     bar += battery_symbol(b);
     if (b.percent >= 0) bar += " " + String(b.percent) + "%";
-    for (int i = 0; i < DOOR_COUNT; i++) update_door(i, bar);
+    update_doors(bar);
 
     static uint32_t lastSlow = 0;
     if (lastSlow && millis() - lastSlow < 1000) return;
@@ -842,7 +905,7 @@ void ui_flash_message(const char *msg) {
     toastTimer = lv_timer_create([](lv_timer_t *) {
         show(toast, false);
         toastTimer = nullptr;   // one-shot: LVGL deletes it after this returns
-    }, 2500, NULL);
+    }, TOAST_MS, NULL);
     lv_timer_set_repeat_count(toastTimer, 1);
 }
 
