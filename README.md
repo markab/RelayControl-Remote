@@ -110,9 +110,9 @@ On a computer, on every push:
 - **The real screens with a simulated finger**, which also draws every page into `tools/preview/build/out`: `make -C tools/preview`
 - **Release packaging**, checked with the remote's own code: `make -C test/host package` (after `pio run`)
 
-**Tried on the device:** the display, touch, the Wi‑Fi setup page, rejoining Wi‑Fi at startup, opening settings with BOOT, powering off by itself on battery, and working a real door.
+**Tried on the device:** the display, touch, the Wi‑Fi setup page, rejoining Wi‑Fi at startup, opening settings with BOOT, powering off by itself on battery, working a real door, and installing an update over Wi‑Fi.
 
-**Not tried on the device yet:** an update over Wi‑Fi, both doors at once, sound, how quickly it reconnects after waking, and battery life.
+**Not tried on the device yet:** going back by itself from a faulty update, both doors at once, sound, how quickly it reconnects after waking, and battery life.
 
 ## How it's put together
 
