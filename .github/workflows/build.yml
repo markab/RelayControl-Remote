@@ -1,0 +1,64 @@
+name: build
+
+# Every push and pull request: the host tests, the client against two real RelayControl
+# simulators, the firmware, and the screens' touch checks. Nothing is published.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: remote
+      - name: Host tests
+        run: make -C remote/test/host
+      - uses: actions/checkout@v4
+        with:
+          repository: markab/RelayControl
+          ref: main
+          path: RelayControl
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Client against two simulators
+        run: |
+          npm ci --prefix RelayControl/sim
+          make -C remote/test/host sim
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio
+      - name: Build
+        run: pio run
+      - name: Touch checks and pictures of every page
+        run: make -s -j4 -C tools/preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-and-screens
+          path: |
+            .pio/build/amoled_175c/firmware.bin
+            .pio/build/amoled_175c/firmware.factory.bin
+            .pio/build/amoled_175c/firmware.elf
+            tools/preview/build/out/*.png
+          retention-days: 30
