@@ -312,16 +312,37 @@ static void test_messages() {
     for (const char *m : {(const char *)door[0].error, "Forgot AnUnbrokenNetworkName_32_Characters", "Saved"}) {
         ui_flash_message(m); run(100);
         lv_area_t a; lv_obj_get_coords(toast, &a);
-        CHECK(a.x1 >= 75 && a.x2 <= LCD_WIDTH - 75 && a.y1 == 56 && a.y2 < 233);          // all on the screen
+        CHECK(a.x1 >= 33 && a.x2 <= LCD_WIDTH - 33 && a.y1 >= 90 && a.y2 < BY - 32);     // on the screen, clear of the buttons
         run(2300); CHECK(up());
         run(7000); CHECK(!up());
     }
     door[0].error[0] = 0;
-    // A name is either clear of the message or not shown at all.
-    lv_obj_t *name = lv_obj_get_child(lv_obj_get_child(tv, 0), 1);
-    ui_flash_message("Saved"); run(50); CHECK(!lv_obj_has_flag(name, LV_OBJ_FLAG_HIDDEN));
-    ui_flash_message("Two\nlines"); run(50); CHECK(lv_obj_has_flag(name, LV_OBJ_FLAG_HIDDEN));
-    run(7000); CHECK(!lv_obj_has_flag(name, LV_OBJ_FLAG_HIDDEN));
+    tap(BX, BY);
+    ui_flash_message("Saved"); run(100);
+    tap(BX, 210); CHECK(!up());                             // a tap on it dismisses it
+    // Stop works, at full brightness, while a message is up.
+    set(0, LINK_OK, RC_DOOR_OPENING, 42); run(1000);
+    auto pixel = [](int x, int y) { return lv_color_to32(screen[y * LCD_WIDTH + x]); };
+    auto brightness = [&](int y1, int y2) {                 // of a strip down the middle
+        uint32_t sum = 0;
+        for (int y = y1; y < y2; y++) sum += pixel(BX, y) >> 8 & 255;
+        return sum;
+    };
+    uint32_t stop = pixel(BX - 90, BY), picture = brightness(90, 155);
+    ui_flash_message("Right Garage\nNo reply: check the door"); run(100);
+    CHECK(pixel(BX - 90, BY) == stop);
+    CHECK(picture > 0 && brightness(90, 155) < picture / 2);
+    sent.clear(); tap(BX, BY);
+    CHECK(sent.size() == 1 && sent[0].second == RC_CMD_STOP && up());
+    sent.clear();
+    swipe(1); CHECK(page() == 0 && !up());                  // a swipe on it only dismisses it
+    ui_flash_message("Saved"); run(100);
+    swipe(1); CHECK(page() == 1 && up());                   // one beside it turns the page
+    lv_obj_set_tile_id(tv, 0, 0, LV_ANIM_OFF); run(7000);
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000);
+    ui_flash_message("Saved"); run(100);
+    press(BX, BY); run(300); CHECK(!up()); lift(); run(300);   // holding a button clears it
+    CHECK(sent.empty());
 }
 
 static void test_checking() {

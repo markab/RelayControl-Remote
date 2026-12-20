@@ -43,7 +43,9 @@ static lv_obj_t *sldBright, *lblBright, *sldDimLevel, *lblDimLevel, *sldDim, *sl
 static lv_obj_t *setupLayer, *setupTitle, *setupBody, *setupQr;
 static lv_obj_t *toast;
 static const uint32_t TOAST_MS = 2500;         // longer for a long message
-static const lv_coord_t TOAST_TEXT_WIDTH = 280;   // what the round edge leaves at the top
+static lv_obj_t *scrim;                        // fades the page behind a message
+static void hide_toast();
+static void fit_scrim();
 static lv_timer_t *toastTimer = nullptr;
 static String lastQr;
 
@@ -226,6 +228,7 @@ static DoorPage pages[DOOR_PAGES];
 static DoorFace faces[DOOR_COUNT], smallFaces[DOOR_COUNT];
 static int lastDoor = 0;
 static const int BUTTON_Y = 92;   // below the centre
+static const int BUTTONS_TOP = LCD_HEIGHT / 2 + BUTTON_Y - 32 - 5;   // 5: a pressed button grows a little
 
 // A tap meant for a button that has just been replaced (Stop, as the door finishes
 // opening) must not press the one now in its place.
@@ -264,6 +267,7 @@ static void hold_cb(lv_event_t *e) {
             if (millis() - p.buttonsAt < BUTTON_SETTLE_MS) break;
             p.holdCmd = lv_event_get_target(e) == p.open ? RC_CMD_OPEN : RC_CMD_CLOSE;
             p.hold.press(millis());
+            hide_toast();   // it would fade half the ring
             break;
         case LV_EVENT_PRESSING:
             // Once a swipe begins LVGL still reports the button as pressed, so look for it here.
@@ -1020,13 +1024,19 @@ void ui_init() {
 
     build_setup_layer();
 
-    toast = make_label(lv_layer_top(), &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_set_style_bg_color(toast, lv_color_hex(0x2A2F34), 0);
+    scrim = make_layer();
+    lv_obj_set_style_bg_color(scrim, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(scrim, LV_OPA_60, 0);
+    lv_obj_clear_flag(scrim, LV_OBJ_FLAG_CLICKABLE);   // the page still works through it
+    lv_obj_add_flag(scrim, LV_OBJ_FLAG_HIDDEN);
+
+    toast = make_label(lv_layer_top(), &lv_font_montserrat_24, COL_TEXT);
+    lv_obj_set_style_bg_color(toast, lv_color_hex(0x3A424B), 0);
     lv_obj_set_style_bg_opa(toast, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_hor(toast, 18, 0);
-    lv_obj_set_style_pad_ver(toast, 10, 0);
+    lv_obj_set_style_border_color(toast, lv_color_hex(0x7C8794), 0);
     lv_obj_set_style_radius(toast, 22, 0);
-    lv_obj_align(toast, LV_ALIGN_TOP_MID, 0, 56);   // as high as the round edge lets a line be
+    lv_obj_add_flag(toast, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(toast, [](lv_event_t *) { hide_toast(); }, LV_EVENT_PRESSED, NULL);
     lv_obj_add_flag(toast, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -1104,6 +1114,7 @@ void ui_update(const BatteryInfo &b, const NetStatus &n) {
     bar += battery_symbol(b);
     if (b.percent >= 0) bar += " " + String(b.percent) + "%";
     update_doors(bar);
+    if (toastTimer) fit_scrim();   // the page may have changed
     update_update(b);
 
     static uint32_t lastSlow = 0;
@@ -1132,33 +1143,46 @@ void ui_update(const BatteryInfo &b, const NetStatus &n) {
     }
 }
 
-// Names the message would cut across are hidden while it is up.
-static void hide_names_under_toast(bool up) {
-    lv_obj_update_layout(toast);
-    lv_coord_t bottom = up ? lv_obj_get_y(toast) + lv_obj_get_height(toast) : 0;
-    for (DoorFace *group : {faces, smallFaces})
-        for (int i = 0; i < DOOR_COUNT; i++) {
-            lv_obj_update_layout(group[i].name);
-            show(group[i].name, lv_obj_get_y(group[i].name) >= bottom);
-        }
+static void hide_toast() {
+    show(toast, false);
+    show(scrim, false);
+    if (toastTimer) lv_timer_del(toastTimer);
+    toastTimer = nullptr;
 }
 
+// On a door page the fade stops short of the buttons: they work while a message is up, and
+// a faded Stop would look as if it didn't.
+static void fit_scrim() {
+    bool buttons = !ui_in_settings() && !installLayer && lv_obj_has_flag(setupLayer, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_height(scrim, buttons ? BUTTONS_TOP : LCD_HEIGHT);
+}
+
+// A card over the faded page, always clear of the door buttons. Touching it dismisses it.
 void ui_flash_message(const char *msg) {
+    const lv_coord_t pad = 26, padV = 22, border = 2, maxText = 340, middle = 210, maxHeight = 190;
     lv_point_t size;
-    lv_txt_get_size(&size, msg, &lv_font_montserrat_20, 0, lv_obj_get_style_text_line_space(toast, 0), TOAST_TEXT_WIDTH,
-                    LV_TEXT_FLAG_NONE);
-    lv_obj_set_width(toast, size.x + 2 * lv_obj_get_style_pad_left(toast, 0));
+    for (const lv_font_t *font : {&lv_font_montserrat_24, &lv_font_montserrat_20}) {
+        lv_obj_set_style_text_font(toast, font, 0);
+        lv_txt_get_size(&size, msg, font, 0, 0, maxText, LV_TEXT_FLAG_NONE);
+        size.x += 2 * (pad + border);
+        size.y += 2 * (padV + border);
+        if (size.y <= maxHeight) break;
+    }
+    lv_obj_set_style_pad_hor(toast, pad, 0);
+    lv_obj_set_style_pad_ver(toast, padV, 0);
+    lv_obj_set_style_border_width(toast, border, 0);
+    lv_obj_set_size(toast, size.x, size.y);
+    lv_obj_align(toast, LV_ALIGN_TOP_MID, 0, min<lv_coord_t>(middle - size.y / 2, BUTTONS_TOP - size.y));
     lv_label_set_text(toast, msg);
+
+    hide_toast();   // the one before
+    fit_scrim();
+    show(scrim, true);
     show(toast, true);
-    hide_names_under_toast(true);
+    lv_obj_move_foreground(scrim);
     lv_obj_move_foreground(toast);
-    if (toastTimer) lv_timer_del(toastTimer);
-    toastTimer = lv_timer_create([](lv_timer_t *) {
-        show(toast, false);
-        hide_names_under_toast(false);
-        toastTimer = nullptr;   // one-shot: LVGL deletes it after this returns
-    }, constrain((uint32_t)strlen(msg) * 70, TOAST_MS, 6000), NULL);
-    lv_timer_set_repeat_count(toastTimer, 1);
+    toastTimer = lv_timer_create([](lv_timer_t *) { hide_toast(); },
+                                 constrain((uint32_t)strlen(msg) * 70, TOAST_MS, 6000), NULL);
 }
 
 // ---------------------------------------------------------------- power animations
