@@ -87,12 +87,12 @@ static void undim() {
     dimmed = false;
 }
 
-static void shutdown_now(bool quiet = false) {
+static void shutdown_now() {
     undim();
     display_wake();   // says goodbye even if the screen was off
-    if (!quiet) sound_play(SND_SHUTDOWN);
+    sound_play(SND_SHUTDOWN);
     ui_play_shutdown();
-    if (!quiet) sound_wait(1500);
+    sound_wait(1500);
     power_off();
 }
 
@@ -192,7 +192,7 @@ static void handle_idle() {
     }
 }
 
-// Runs with the screen on or off. Without the sound: it may be the middle of the night.
+// Runs with the screen on or off.
 static void handle_auto_off() {
     uint32_t now = millis();
     // On USB there is no battery to save, and someone on the setup page is using the remote.
@@ -203,7 +203,7 @@ static void handle_auto_off() {
     if (mins && mins < SETUP_OFF_MINS && net_status().mode == NET_AP_PORTAL) mins = SETUP_OFF_MINS;
     if (!autoOff.due(now, mins)) return;
     Serial.println("[power] not used for a while: off");
-    shutdown_now(true);
+    shutdown_now();
 }
 
 static void handle_reset() {
