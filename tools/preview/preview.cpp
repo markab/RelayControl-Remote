@@ -276,6 +276,54 @@ static void test_reset() {
     lv_obj_set_tile_id(tv, 0, 0, LV_ANIM_OFF); run(1000);
 }
 
+static lv_obj_t *find_toast() {   // the only label straight on the top layer
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(lv_layer_top()); i++) {
+        lv_obj_t *c = lv_obj_get_child(lv_layer_top(), i);
+        if (lv_obj_check_type(c, &lv_label_class)) return c;
+    }
+    return nullptr;
+}
+
+static void test_messages() {
+    lv_obj_t *toast = find_toast(), *tv = lv_obj_get_child(lv_scr_act(), 0);
+    auto up = [&] { return !lv_obj_has_flag(toast, LV_OBJ_FLAG_HIDDEN); };
+    auto result = [&](int which, rc_result_t r0, rc_result_t r1) {
+        if (which & 1) { door[0].result = r0; door[0].resultSeq++; }
+        if (which & 2) { door[1].result = r1; door[1].resultSeq++; }
+        run(150);
+        std::string s = up() ? lv_label_get_text(toast) : "";
+        run(7000);
+        CHECK(!up());
+        return s;
+    };
+    strcpy(door[0].name, "Left Garage"); strcpy(door[1].name, "Right Garage");
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); set(1, LINK_OK, RC_DOOR_CLOSED, 0);
+    lv_obj_set_tile_id(tv, 0, 0, LV_ANIM_OFF); run(1000);
+    CHECK(result(1, RC_NO_REPLY, RC_OK) == "No reply: check the door");                  // named by the page
+    CHECK(result(2, RC_OK, RC_NO_REPLY) == "Right Garage\nNo reply: check the door");    // not this page's
+    CHECK(result(3, RC_OK, RC_OK) == "");
+    lv_obj_set_tile_id(tv, BOTH, 0, LV_ANIM_OFF); run(1000);
+    CHECK(result(3, RC_NO_REPLY, RC_NO_REPLY) == "Both doors\nNo reply: check the door");
+    CHECK(result(3, RC_NO_REPLY, RC_OK) == "Left Garage\nNo reply: check the door");
+    CHECK(result(3, RC_NO_REPLY, RC_KEY_REJECTED) ==
+          "Left Garage\nNo reply: check the door\nRight Garage\nAccess code not accepted");
+    lv_obj_set_tile_id(tv, 0, 0, LV_ANIM_OFF); run(1000);
+    strcpy(door[0].error, "The relay refused (interlock or dead time). Try again in a moment.");
+    for (const char *m : {(const char *)door[0].error, "Forgot AnUnbrokenNetworkName_32_Characters", "Saved"}) {
+        ui_flash_message(m); run(100);
+        lv_area_t a; lv_obj_get_coords(toast, &a);
+        CHECK(a.x1 >= 75 && a.x2 <= LCD_WIDTH - 75 && a.y1 == 56 && a.y2 < 233);          // all on the screen
+        run(2300); CHECK(up());
+        run(7000); CHECK(!up());
+    }
+    door[0].error[0] = 0;
+    // A name is either clear of the message or not shown at all.
+    lv_obj_t *name = lv_obj_get_child(lv_obj_get_child(tv, 0), 1);
+    ui_flash_message("Saved"); run(50); CHECK(!lv_obj_has_flag(name, LV_OBJ_FLAG_HIDDEN));
+    ui_flash_message("Two\nlines"); run(50); CHECK(lv_obj_has_flag(name, LV_OBJ_FLAG_HIDDEN));
+    run(7000); CHECK(!lv_obj_has_flag(name, LV_OBJ_FLAG_HIDDEN));
+}
+
 static void test_checking() {
     lv_obj_t *page0 = lv_obj_get_child(lv_obj_get_child(lv_scr_act(), 0), 0);
     auto says = [&] {   // is "Checking" anywhere on the page
@@ -395,6 +443,7 @@ int main(int argc, char **argv) {
     test_gestures();
     test_update();
     test_reset();
+    test_messages();
 
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");
     door[0].busy = true; run(200); save("sending"); door[0].busy = false;
@@ -424,7 +473,7 @@ int main(int argc, char **argv) {
     lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(1000);
     ui_flash_message("No reply: check the door"); save("message");
     run(3000);
-    ui_flash_message("Door 1: that address isn't valid\nDoor 2: that isn't an access code"); save("message-long");
+    ui_flash_message("Door 1: invalid address\nDoor 2: invalid access code"); save("message-long");
     run(3000);
     lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
     const char *names[] = {"settings", "sound", "wifi", "battery", "device", "reset"};

@@ -87,10 +87,10 @@ String doors_configure(int i, const String &address, const String &code) {
         c = {};
     } else {
         if (a.isEmpty() && k.isEmpty()) return "";
-        if (!a.isEmpty() && !rc_parse_host(a.c_str(), c.host, &c.port)) return "that address isn't valid";
-        if (!k.isEmpty() && !rc_parse_code(k.c_str(), &c.key)) return "that isn't an access code";
-        if (!c.host[0]) return "needs an address";
-        if (!c.key.id[0]) return "needs an access code";
+        if (!a.isEmpty() && !rc_parse_host(a.c_str(), c.host, &c.port)) return "invalid address";
+        if (!k.isEmpty() && !rc_parse_code(k.c_str(), &c.key)) return "invalid access code";
+        if (!c.host[0]) return "no address";
+        if (!c.key.id[0]) return "no access code";
         c.set = true;
     }
     if (!store(i, c)) return "couldn't be saved";

@@ -42,7 +42,8 @@ static lv_obj_t *sldBright, *lblBright, *sldDimLevel, *lblDimLevel, *sldDim, *sl
 // Overlays
 static lv_obj_t *setupLayer, *setupTitle, *setupBody, *setupQr;
 static lv_obj_t *toast;
-static const uint32_t TOAST_MS = 2500;
+static const uint32_t TOAST_MS = 2500;         // longer for a long message
+static const lv_coord_t TOAST_TEXT_WIDTH = 280;   // what the round edge leaves at the top
 static lv_timer_t *toastTimer = nullptr;
 static String lastQr;
 
@@ -444,14 +445,22 @@ static void report_results(const DoorInfo *d) {
         if (d[i].resultSeq == seen[i]) continue;
         seen[i] = d[i].resultSeq;
         const char *w = door_result_text(d[i].result, d[i].error);
-        wrong[i] = w ? String(d[i].name) + "\n" + w : String();
+        wrong[i] = w ? w : "";
         wrongAt[i] = millis();
         (w ? failed : sentOk) = true;
     }
     if (failed) {
+        int page = lv_obj_get_x(lv_tileview_get_tile_act(tv)) / LCD_WIDTH, n = 0, last = 0;
         String all;
-        for (int i = 0; i < DOOR_COUNT; i++)
-            if (!wrong[i].isEmpty() && millis() - wrongAt[i] < TOAST_MS) all += String(all.isEmpty() ? "" : "\n") + wrong[i];
+        bool same = true;
+        for (int i = 0; i < DOOR_COUNT; i++) {
+            if (wrong[i].isEmpty() || millis() - wrongAt[i] >= TOAST_MS) continue;
+            if (n++) same = same && wrong[i] == wrong[last];
+            last = i;
+            all += String(n > 1 ? "\n" : "") + d[i].name + "\n" + wrong[i];
+        }
+        if (n == DOOR_COUNT && same) all = "Both doors\n" + wrong[last];
+        else if (n == 1 && page == last) all = wrong[last];   // its name is already on the page
         ui_flash_message(all.c_str());
     }
     if (failed || sentOk) sound_play(failed ? SND_ALERT : SND_SENT);
@@ -1123,15 +1132,32 @@ void ui_update(const BatteryInfo &b, const NetStatus &n) {
     }
 }
 
+// Names the message would cut across are hidden while it is up.
+static void hide_names_under_toast(bool up) {
+    lv_obj_update_layout(toast);
+    lv_coord_t bottom = up ? lv_obj_get_y(toast) + lv_obj_get_height(toast) : 0;
+    for (DoorFace *group : {faces, smallFaces})
+        for (int i = 0; i < DOOR_COUNT; i++) {
+            lv_obj_update_layout(group[i].name);
+            show(group[i].name, lv_obj_get_y(group[i].name) >= bottom);
+        }
+}
+
 void ui_flash_message(const char *msg) {
+    lv_point_t size;
+    lv_txt_get_size(&size, msg, &lv_font_montserrat_20, 0, lv_obj_get_style_text_line_space(toast, 0), TOAST_TEXT_WIDTH,
+                    LV_TEXT_FLAG_NONE);
+    lv_obj_set_width(toast, size.x + 2 * lv_obj_get_style_pad_left(toast, 0));
     lv_label_set_text(toast, msg);
     show(toast, true);
+    hide_names_under_toast(true);
     lv_obj_move_foreground(toast);
     if (toastTimer) lv_timer_del(toastTimer);
     toastTimer = lv_timer_create([](lv_timer_t *) {
         show(toast, false);
+        hide_names_under_toast(false);
         toastTimer = nullptr;   // one-shot: LVGL deletes it after this returns
-    }, TOAST_MS, NULL);
+    }, constrain((uint32_t)strlen(msg) * 70, TOAST_MS, 6000), NULL);
     lv_timer_set_repeat_count(toastTimer, 1);
 }
 
