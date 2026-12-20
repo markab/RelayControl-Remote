@@ -40,7 +40,7 @@ The remote's Wi‑Fi must be able to reach the controllers on port 80. If they a
 
 ## Using it
 
-One page per door, then one for both at once. Swipe sideways to move between them. Double-click BOOT, the small button, for the Settings, Sound, Wi‑Fi, Battery and Device pages; press it once to go back. Swiping never moves between doors and settings.
+One page per door, then one for both at once. Swipe sideways to move between them. Double-click BOOT, the small button, for the Settings, Sound, Wi‑Fi, Battery, Device and Factory reset pages; press it once to go back. Swiping never moves between doors and settings.
 
 - **Open** and **Close:** press and hold for a second, until the ring around the edge fills: clockwise to open, anticlockwise to close. Letting go, sliding off or swiping cancels it.
 - **Stop:** a tap.
@@ -63,6 +63,16 @@ When idle the screen dims but stays on, and the doors stay live. Set how dim, an
 On battery the remote says goodbye and powers off after 30 minutes without use; press PWR to start it again. Change the time, or turn this off, with **Power off** on the Settings page. A shorter time makes the battery last longer.
 
 To save battery without powering off, tap PWR: the screen and Wi‑Fi go off. After waking, the buttons appear once the remote has rejoined Wi‑Fi and heard from the door.
+
+## Factory reset
+
+Double-click BOOT, swipe to the last page and hold **Hold to reset** for 5 seconds, until the ring fills. It won't start while a door is moving.
+
+It erases the Wi‑Fi networks, doors, access codes, name, settings and the setup hotspot's password, then restarts as new. The firmware stays at the same version.
+
+If you are giving the remote away, also remove its key on each controller (Security → Remotes). To set it up again yourself, make a new access code for each door.
+
+If the screen doesn't work, reinstall from the [web installer](https://markab.github.io/RelayControl-Remote/) with **Erase device** ticked.
 
 ## Updating
 
@@ -114,7 +124,7 @@ On a computer, on every push:
 
 **Tried on the device:** the display, touch, the Wi‑Fi setup page, rejoining Wi‑Fi at startup, opening settings with BOOT, powering off by itself on battery, working a real door, and installing an update over Wi‑Fi.
 
-**Not tried on the device yet:** going back by itself from a faulty update, both doors at once, sound, how quickly it reconnects after waking, and battery life.
+**Not tried on the device yet:** the factory reset, going back by itself from a faulty update, both doors at once, sound, how quickly it reconnects after waking, and battery life.
 
 ## How it's put together
 
@@ -125,6 +135,7 @@ On a computer, on every push:
 | `src/door_view.cpp`, `src/hold.h` | What a door's page says and offers, and press-and-hold |
 | `src/ui.cpp` | The screens (LVGL 8.4) |
 | `src/update.cpp`, `lib/rc_update` | Updates over Wi‑Fi |
+| `src/factory_reset.cpp` | Erasing everything saved |
 | `src/net.cpp` | Wi‑Fi, and the setup hotspot (WiFiManager) |
 | `src/display.cpp`, `power.cpp`, `sound.cpp` | The device itself |
 

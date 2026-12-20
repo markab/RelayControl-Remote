@@ -12,5 +12,7 @@ void ui_show_hold_to_off(uint32_t heldMs, uint32_t totalMs);  // PWR held: a fil
 void ui_hide_hold_to_off();
 void ui_play_shutdown();                   // blocking, about 1 s
 void ui_play_boot();                       // blocking, about 1 s
+bool ui_take_reset();                      // once, after the factory reset button was held
+void ui_play_notice(const char *text, uint32_t ms);   // blocking, over everything; stays up after
 void ui_show_checking();                   // the status line says so until the doors have been asked
 void ui_flash_message(const char *msg);    // brief toast

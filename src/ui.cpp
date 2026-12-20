@@ -517,15 +517,16 @@ static bool updPowerOk = false;
 // Enough power to finish, so it can't go flat half-way.
 static bool update_power_ok(const BatteryInfo &b) { return b.vbus || b.percent >= 50; }
 
-static void start_install() {
+// Before anything that ends in a restart, with no Stop button meanwhile.
+static bool doors_at_rest() {
     for (int i = 0; i < DOOR_COUNT; i++) {
         DoorInfo d = doors_get(i);
-        if (d.busy || door_is_moving(d.snap)) {   // it ends in a restart, with no Stop button
+        if (d.busy || door_is_moving(d.snap)) {
             ui_flash_message("Wait for the door to stop");
-            return;
+            return false;
         }
     }
-    update_install();
+    return true;
 }
 
 static void update_cb(lv_event_t *e) {
@@ -538,7 +539,7 @@ static void update_cb(lv_event_t *e) {
     if (code == LV_EVENT_PRESSED && offered) updHold.press(millis());
     else if (code == LV_EVENT_PRESSING) {
         if (lv_indev_get_scroll_obj(lv_indev_get_act())) updHold.cancel();
-        else if (updHold.still_down(millis())) start_install();
+        else if (updHold.still_down(millis()) && doors_at_rest()) update_install();
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) updHold.cancel();
     show(updRing, updHold.percent() > 0);
     lv_arc_set_value(updRing, updHold.percent());
@@ -629,6 +630,60 @@ static void build_info(lv_obj_t *t) {
     lv_label_set_long_mode(updNote, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(updNote, 230);
     lv_obj_align(updNote, LV_ALIGN_TOP_MID, 0, 233 + 118);
+}
+
+// ---- factory reset, on a page of its own after the Device page
+
+static const uint32_t RESET_HOLD_MS = 5000;
+static lv_obj_t *resetRing, *resetText;
+static Hold resetHold;
+static bool resetAsked = false;
+
+static void reset_cb(lv_event_t *e) {
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED) resetHold.press(millis());
+    else if (code == LV_EVENT_PRESSING) {
+        if (lv_indev_get_scroll_obj(lv_indev_get_act())) resetHold.cancel();
+        else if (resetHold.still_down(millis()) && doors_at_rest()) resetAsked = true;
+    } else resetHold.cancel();
+    show(resetRing, resetHold.percent() > 0);
+    lv_arc_set_value(resetRing, resetHold.percent());
+    set_text(resetText, resetHold.active ? "Keep holding" : "Hold to reset");
+}
+
+static void build_reset(lv_obj_t *t) {
+    resetHold.need = RESET_HOLD_MS;
+    resetRing = make_arc(t, 452, 20, COL_CRIT);
+    lv_arc_set_range(resetRing, 0, 100);
+    lv_obj_add_flag(resetRing, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *cap = make_label(t, &lv_font_montserrat_16, COL_MUTED);
+    lv_label_set_text(cap, "FACTORY RESET");
+    lv_obj_align(cap, LV_ALIGN_TOP_MID, 0, 62);
+
+    lv_obj_t *what = make_label(t, &lv_font_montserrat_20, COL_TEXT);
+    lv_label_set_long_mode(what, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(what, 340);
+    lv_label_set_text(what, "Erases the Wi-Fi networks, doors, access codes, name and settings.");
+    lv_obj_align(what, LV_ALIGN_CENTER, 0, -70);
+
+    lv_obj_t *b = make_button(t, "Hold to reset", COL_CRIT, &resetText);
+    show(b, true);
+    lv_obj_align(b, LV_ALIGN_CENTER, 0, 40);
+    for (lv_event_code_t c : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+        lv_obj_add_event_cb(b, reset_cb, c, NULL);
+
+    lv_obj_t *note = make_label(t, &lv_font_montserrat_16, COL_MUTED);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(note, 270);
+    lv_label_set_text(note, "Hold for 5 seconds. The firmware stays at this version.");
+    lv_obj_align(note, LV_ALIGN_TOP_MID, 0, 233 + 92);
+}
+
+bool ui_take_reset() {
+    bool asked = resetAsked;
+    resetAsked = false;
+    return asked;
 }
 
 // Brightness sliders move in 5% steps (slider value = step, 1..20); settings keep the 0-255 level.
@@ -928,7 +983,7 @@ void ui_init() {
     tv = lv_tileview_create(scr);
     lv_obj_set_style_bg_color(tv, COL_BG, 0);
     lv_obj_set_scrollbar_mode(tv, LV_SCROLLBAR_MODE_OFF);
-    void (*const build[])(lv_obj_t *) = {build_settings, build_sound, build_wifi, build_battery, build_info};
+    void (*const build[])(lv_obj_t *) = {build_settings, build_sound, build_wifi, build_battery, build_info, build_reset};
     const int n = FIRST_SETTINGS_TILE + sizeof(build) / sizeof(build[0]);
     for (int i = 0; i < n; i++) {
         // Doors and settings are separate runs of pages: no swipe crosses between them.
@@ -1137,6 +1192,11 @@ void ui_play_shutdown() {
     garage_set(powerGarage, 100);
     run_anim(&powerGarage, anim_garage_cb, 100, 0, 800);
     pump_ui(1100);
+}
+
+void ui_play_notice(const char *text, uint32_t ms) {
+    power_layer_create(text);
+    pump_ui(ms);
 }
 
 void ui_play_boot() {

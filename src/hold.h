@@ -8,6 +8,7 @@ struct Hold {
     static const uint32_t NEED_MS = 1000;
     static const uint32_t MAX_STEP_MS = 60;
 
+    uint32_t need = NEED_MS;
     uint32_t held = 0;
     uint32_t last = 0;
     bool active = false;
@@ -24,9 +25,9 @@ struct Hold {
         uint32_t step = now - last;
         last = now;
         held += step > MAX_STEP_MS ? MAX_STEP_MS : step;
-        if (held < NEED_MS) return false;
+        if (held < need) return false;
         active = false;
         return true;
     }
-    int percent() const { return active ? (int)(held * 100 / NEED_MS) : 0; }
+    int percent() const { return active ? (int)(held * 100 / need) : 0; }
 };

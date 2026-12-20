@@ -248,6 +248,34 @@ static void test_update() {
     CHECK(sent.empty());
 }
 
+static void test_reset() {
+    const int RY = 233 + 40;
+    lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
+    upd.state = UPDATE_UP_TO_DATE;
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); set(1, LINK_OK, RC_DOOR_CLOSED, 0);
+    ui_show_settings(); run(100);
+    for (int i = 0; i < 5; i++) swipe(1);
+    CHECK(page() == SETTINGS + 5);
+    swipe(1); CHECK(page() == SETTINGS + 5);           // the last page
+    tap(BX, RY);
+    press(BX, RY); run(4500); save("reset-holding"); lift();
+    CHECK(!ui_take_reset());                           // let go before the 5 seconds
+    press(BX, RY); run(3000);
+    for (int x = BX; x < 420; x += 8) { finger.x = (lv_coord_t)x; run(10); }
+    run(4000); lift(); run(800);
+    CHECK(!ui_take_reset());                           // nor a swipe that began on it
+    lv_obj_set_tile_id(tv, SETTINGS + 5, 0, LV_ANIM_OFF); run(800);
+    set(1, LINK_OK, RC_DOOR_OPENING, 10); run(100);
+    press(BX, RY); run(5500); lift(); run(3000);
+    CHECK(!ui_take_reset());                           // nor with a door moving
+    set(1, LINK_OK, RC_DOOR_CLOSED, 0); run(100);
+    press(BX, RY); run(9000); lift();
+    CHECK(ui_take_reset() && !ui_take_reset());        // once, however long
+    CHECK(sent.empty());
+    upd.state = UPDATE_IDLE;
+    lv_obj_set_tile_id(tv, 0, 0, LV_ANIM_OFF); run(1000);
+}
+
 static void test_checking() {
     lv_obj_t *page0 = lv_obj_get_child(lv_obj_get_child(lv_scr_act(), 0), 0);
     auto says = [&] {   // is "Checking" anywhere on the page
@@ -366,6 +394,7 @@ int main(int argc, char **argv) {
     test_checking();
     test_gestures();
     test_update();
+    test_reset();
 
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); run(1000); save("closed");
     door[0].busy = true; run(200); save("sending"); door[0].busy = false;
@@ -386,14 +415,16 @@ int main(int argc, char **argv) {
     ui_flash_message("No reply: check the door"); save("message");
     run(3000);
     lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
-    const char *names[] = {"settings", "sound", "wifi", "battery", "device"};
-    for (int i = 0; i < 5; i++) { lv_obj_set_tile_id(tv, SETTINGS + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
+    const char *names[] = {"settings", "sound", "wifi", "battery", "device", "reset"};
+    for (int i = 0; i < 6; i++) { lv_obj_set_tile_id(tv, SETTINGS + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
     net.mode = NET_AP_PORTAL; run(1000); save("setup");
     net.mode = NET_CONNECTED; run(1000);
     during = [] { save("start"); };
     ui_play_boot();
     CHECK(!during);
     ui_play_shutdown(); save("goodbye");
+    ui_play_notice("Erased. Restarting", 100); save("reset-done");
+    ui_play_notice("Not everything could be erased. Reinstall over USB with Erase device ticked", 100); save("reset-failed");
 
     printf("preview: %d failed\n", failures);
     return failures != 0;

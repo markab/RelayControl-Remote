@@ -26,6 +26,7 @@
 #include "ui.h"
 #include "sound.h"
 #include "update.h"
+#include "factory_reset.h"
 
 static const uint16_t LOW_BATT_OFF_MV = 3300;      // auto power-off threshold
 static const uint32_t BOOT_HOLD_MS = 3000;
@@ -201,6 +202,16 @@ static void handle_auto_off() {
     shutdown_now(true);
 }
 
+static void handle_reset() {
+    if (!ui_take_reset()) return;
+    ui_play_notice("Erasing everything", 600);
+    net_suspend();   // so nothing is using what is about to go
+    bool ok = factory_reset_erase();
+    ui_play_notice(ok ? "Erased. Restarting" : "Not everything could be erased. Reinstall over USB with Erase device ticked",
+                   ok ? 1000 : 8000);
+    ESP.restart();
+}
+
 static void handle_low_battery(const BatteryInfo &b) {
     if (!b.present || b.vbus || b.battMv == 0 || b.battMv >= LOW_BATT_OFF_MV) {
         lowBattSince = 0;
@@ -283,5 +294,6 @@ void loop() {
     }
 
     lv_timer_handler();
+    handle_reset();
     delay(5);
 }
