@@ -81,7 +81,7 @@ static bool nap() {
 
 static void undim() {
     setCpuFrequencyMhz(240);
-    display_set_brightness(settings.brightness);
+    display_set_brightness(settings.now().brightness);
     display_set_dimmed(false);
     doors_set_pace(PACE_ACTIVE);
     dimmed = false;
@@ -124,6 +124,15 @@ static void handle_power_events() {
     }
     // Plug/unplug wakes the screen; the battery icon shows the charge state.
     if ((ev & (PWR_EVT_VBUS_IN | PWR_EVT_VBUS_OUT)) && !display_is_awake()) screen_on();
+}
+
+// Each power source has its own display settings.
+static void follow_power_source() {
+    PowerSource source = power_battery().vbus ? PLUGGED_IN : ON_BATTERY;
+    if (source == settings.source) return;
+    settings.source = source;
+    autoOff.used(lastButton = millis());   // its time without use starts now
+    display_set_brightness(dimmed ? settings.now().dimBrightness : settings.now().brightness);
 }
 
 static void handle_boot_button() {
@@ -175,13 +184,16 @@ static void handle_idle() {
     for (int i = 0; i < DOOR_COUNT; i++)
         if (door_is_moving(doors_get(i).snap)) lastMoving = millis();
     if (lastMoving) autoOff.used(lastMoving);
-    if (settings.dimSecs == 0) return;
+    if (settings.now().dimSecs == 0) {
+        if (dimmed) undim();   // plugged in, or not, since it dimmed
+        return;
+    }
     uint32_t now = millis();
     uint32_t idle = min(min(now - display_last_touch_ms(), now - lastMoving), now - lastButton);
-    uint32_t limit = settings.dimSecs * 1000UL;
+    uint32_t limit = settings.now().dimSecs * 1000UL;
     if (idle >= limit && !dimmed) {
         // The doors stay live, so they can be seen at a glance.
-        display_set_brightness(settings.dimBrightness);
+        display_set_brightness(settings.now().dimBrightness);
         display_set_dimmed(true);
         ui_show_last_door();
         doors_set_pace(PACE_DIMMED);
@@ -195,10 +207,10 @@ static void handle_idle() {
 // Runs with the screen on or off.
 static void handle_auto_off() {
     uint32_t now = millis();
-    // On USB there is no battery to save, and someone on the setup page is using the remote.
-    if (power_battery().vbus || WiFi.softAPgetStationNum() > 0 || update_installing()) autoOff.used(now);
+    // Someone on the setup page is using the remote.
+    if (WiFi.softAPgetStationNum() > 0 || update_installing()) autoOff.used(now);
     autoOff.used(display_last_touch_ms());
-    uint16_t mins = settings.offMins;
+    uint16_t mins = settings.now().offMins;
     // Time to find the hotspot and join it: a new remote would be off again after a minute.
     if (mins && mins < SETUP_OFF_MINS && net_status().mode == NET_AP_PORTAL) mins = SETUP_OFF_MINS;
     if (!autoOff.due(now, mins)) return;
@@ -243,9 +255,10 @@ void setup() {
     setenv("TZ", settings.tz.c_str(), 1);
     tzset();
     power_init();
+    settings.source = power_battery().vbus ? PLUGGED_IN : ON_BATTERY;
     sound_begin();
     display_init();
-    display_set_brightness(settings.brightness);
+    display_set_brightness(settings.now().brightness);
     update_begin();
     ui_init();
     sound_play(SND_STARTUP);
@@ -263,6 +276,7 @@ void loop() {
     net_loop();
     if (update_loop(WiFi.status() == WL_CONNECTED)) ui_flash_message("Updated to " FW_VERSION);
     handle_power_events();
+    follow_power_source();
     handle_boot_button();
     handle_auto_off();
 

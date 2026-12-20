@@ -21,7 +21,7 @@ static DoorInfo door[DOOR_COUNT];
 static std::vector<std::pair<int, rc_door_cmd_t>> sent;
 
 EspShim ESP;
-Settings settings = {"GMT0", 128, 51, true, 50, 15, 1, "Colin's"}   /* as src/settings.cpp starts */;
+Settings settings = {"GMT0", {{128, 51, 15, 1}, {128, 51, 30, 15}}, true, 50, "Colin's"}   /* as src/settings.cpp starts */;
 uint32_t millis() { return now_ms; }
 extern "C" uint32_t preview_tick(void) { return now_ms; }
 static void (*during)(void);          // called once, part-way through an animation
@@ -35,7 +35,8 @@ void delay(uint32_t ms) {
     f();
 }
 void settings_save() {}
-void display_set_brightness(uint8_t) {}
+static int panel;                     // its brightness, as last set
+void display_set_brightness(uint8_t level) { panel = level; }
 void sound_play(Sound) {}
 DoorInfo doors_get(int i) { return door[i]; }
 static UpdateStatus upd = {UPDATE_IDLE, "0.2.0", 0, ""};
@@ -126,14 +127,37 @@ static void test_pages() {
     swipe(-1); CHECK(page() == SETTINGS);                         // nor a door from settings
     Settings before = settings;
     swipe(1); CHECK(page() == SETTINGS + 1);
-    CHECK(settings.brightness == before.brightness && settings.dimBrightness == before.dimBrightness &&
-          settings.dimSecs == before.dimSecs && settings.offMins == before.offMins);
+    CHECK(!memcmp(settings.display, before.display, sizeof(before.display)));
     swipe(-1); CHECK(page() == SETTINGS);
     ui_show_last_door(); run(100);
     CHECK(page() == BOTH);                                          // the page it came from
     swipe(-1); CHECK(page() == 1);
     swipe(-1); CHECK(page() == 0);
     CHECK(sent.empty());
+}
+
+// Four sliders on each of two pages. Each changes only its own setting, for its own power source.
+static void test_display_settings() {
+    const Settings before = settings;
+    const int Y[] = {130, 196, 262, 328};
+    ui_show_settings(); run(100);
+    for (int source = 0; source < POWER_SOURCES; source++) {
+        if (source) swipe(1);
+        CHECK(page() == SETTINGS + source);
+        const DisplaySettings &d = settings.display[source], was = before.display[source], other = before.display[!source];
+        for (int i = 0; i < 4; i++) {
+            panel = settings.now().brightness;
+            press(300, Y[i]); run(60);
+            if (i < 2) CHECK(panel == (i ? d.dimBrightness : d.brightness));   // shown while held
+            lift();
+            CHECK(panel == settings.now().brightness);                                       // then back to the one in use
+            CHECK((d.brightness != was.brightness) == (i >= 0) && (d.dimBrightness != was.dimBrightness) == (i >= 1));
+            CHECK((d.dimSecs != was.dimSecs) == (i >= 2) && (d.offMins != was.offMins) == (i >= 3));
+            CHECK(!memcmp(&settings.display[!source], &other, sizeof(other)));
+        }
+        settings = before;
+    }
+    ui_show_last_door(); run(100);
 }
 
 static int sent_to(rc_door_cmd_t c) {   // which doors got exactly this, as bits; -1 if anything else was sent
@@ -217,8 +241,8 @@ static void test_update() {
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); set(1, LINK_OK, RC_DOOR_CLOSED, 0);
     upd.state = UPDATE_IDLE; updChecks = 0;
     ui_show_settings(); run(100);
-    for (int i = 0; i < 4; i++) swipe(1);
-    CHECK(page() == SETTINGS + 4 && updChecks == 1);   // looks by itself on arriving
+    for (int i = 0; i < 5; i++) swipe(1);
+    CHECK(page() == SETTINGS + 5 && updChecks == 1);   // looks by itself on arriving
     upd.state = UPDATE_UP_TO_DATE; run(100);
     tap(BX, UY);
     CHECK(updChecks == 2 && !updInstalls);
@@ -242,7 +266,7 @@ static void test_update() {
     sent.clear(); press(BX, BY); run(1500); lift();
     CHECK(sent.empty());                               // no doors while installing
     upd.state = UPDATE_FAILED; strcpy(upd.error, "The download was cut short"); run(200);
-    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), SETTINGS + 4, 0, LV_ANIM_OFF); run(200); save("update-failed");
+    lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), SETTINGS + 5, 0, LV_ANIM_OFF); run(200); save("update-failed");
     upd.state = UPDATE_IDLE;
     lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(1000);
     CHECK(sent.empty());
@@ -254,9 +278,9 @@ static void test_reset() {
     upd.state = UPDATE_UP_TO_DATE;
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); set(1, LINK_OK, RC_DOOR_CLOSED, 0);
     ui_show_settings(); run(100);
-    for (int i = 0; i < 5; i++) swipe(1);
-    CHECK(page() == SETTINGS + 5);
-    swipe(1); CHECK(page() == SETTINGS + 5);           // the last page
+    for (int i = 0; i < 6; i++) swipe(1);
+    CHECK(page() == SETTINGS + 6);
+    swipe(1); CHECK(page() == SETTINGS + 6);           // the last page
     tap(BX, RY);
     press(BX, RY); run(4500); save("reset-holding"); lift();
     CHECK(!ui_take_reset());                           // let go before the 5 seconds
@@ -264,7 +288,7 @@ static void test_reset() {
     for (int x = BX; x < 420; x += 8) { finger.x = (lv_coord_t)x; run(10); }
     run(4000); lift(); run(800);
     CHECK(!ui_take_reset());                           // nor a swipe that began on it
-    lv_obj_set_tile_id(tv, SETTINGS + 5, 0, LV_ANIM_OFF); run(800);
+    lv_obj_set_tile_id(tv, SETTINGS + 6, 0, LV_ANIM_OFF); run(800);
     set(1, LINK_OK, RC_DOOR_OPENING, 10); run(100);
     press(BX, RY); run(5500); lift(); run(3000);
     CHECK(!ui_take_reset());                           // nor with a door moving
@@ -497,10 +521,11 @@ int main(int argc, char **argv) {
     ui_flash_message("Door 1: invalid address\nDoor 2: invalid access code"); save("message-long");
     run(3000);
     lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
-    const char *names[] = {"settings", "sound", "wifi", "battery", "device", "reset"};
-    for (int i = 0; i < 6; i++) { lv_obj_set_tile_id(tv, SETTINGS + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
+    const char *names[] = {"on-battery", "plugged-in", "sound", "wifi", "battery", "device", "reset"};
+    for (int i = 0; i < 7; i++) { lv_obj_set_tile_id(tv, SETTINGS + i, 0, LV_ANIM_OFF); run(1100); save(names[i]); }
     net.mode = NET_AP_PORTAL; run(1000); save("setup");
     net.mode = NET_CONNECTED; run(1000);
+    test_display_settings();   // last: it moves the sliders
     during = [] { save("start"); };
     ui_play_boot();
     CHECK(!during);

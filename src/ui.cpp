@@ -24,7 +24,7 @@
 static const int BOTH = DOOR_COUNT;             // the page after the doors' own: both at once
 static const int DOOR_PAGES = DOOR_COUNT + 1;
 static const int FIRST_SETTINGS_TILE = DOOR_PAGES;
-static const int DEVICE_TILE = FIRST_SETTINGS_TILE + 4;
+static const int DEVICE_TILE = FIRST_SETTINGS_TILE + 5;
 static lv_obj_t *tv;
 
 // Battery, device, Wi-Fi, sound and settings pages
@@ -37,7 +37,6 @@ static String wifiListCurrent;
 static lv_obj_t *armedBtn = nullptr;     // first tap arms a delete, second confirms
 static lv_timer_t *disarmTimer = nullptr;
 static lv_obj_t *swSound, *sldVol, *lblVol;
-static lv_obj_t *sldBright, *lblBright, *sldDimLevel, *lblDimLevel, *sldDim, *sldOff, *lblOff, *lblDim;
 
 // Overlays
 static lv_obj_t *setupLayer, *setupTitle, *setupBody, *setupQr;
@@ -715,44 +714,59 @@ static int level_to_step(uint8_t level) {
     return constrain(step, 1, BRIGHT_STEPS);
 }
 
-static void bright_cb(lv_event_t *e) {
-    int step = lv_slider_get_value(sldBright);
-    uint8_t v = step_to_level(step);
-    lv_label_set_text_fmt(lblBright, "Brightness  %d%%", step * BRIGHT_STEP_PCT);
-    settings.brightness = v;
-    display_set_brightness(v);
-    if (lv_event_get_code(e) == LV_EVENT_RELEASED) settings_save();  // only write flash on release
-}
+// Two pages alike: the settings used on battery, and those used when plugged in.
+struct DisplayPage {
+    DisplaySettings *set;
+    lv_obj_t *sldBright, *lblBright, *sldDimLevel, *lblDimLevel, *sldDim, *lblDim, *sldOff, *lblOff;
+};
+static DisplayPage displayPages[POWER_SOURCES];
 
-// Previews the dim level on the panel while dragging, then restores normal brightness.
-static void dim_level_cb(lv_event_t *e) {
-    int step = lv_slider_get_value(sldDimLevel);
-    uint8_t v = step_to_level(step);
-    lv_label_set_text_fmt(lblDimLevel, "Dimmed  %d%%", step * BRIGHT_STEP_PCT);
-    settings.dimBrightness = v;
+static bool let_go(lv_event_code_t code) { return code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST; }
+
+// Either brightness shows on the panel while its slider is held, then the panel goes back to
+// what is in use: this may be the page for the other power source.
+static void preview_level(lv_event_t *e, uint8_t level) {
     lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_RELEASED) {
-        display_set_brightness(settings.brightness);
-        settings_save();
-    } else if (lv_slider_is_dragged(sldDimLevel) || code == LV_EVENT_PRESSED) {
-        display_set_brightness(v);
+    if (let_go(code)) {
+        display_set_brightness(settings.now().brightness);
+        settings_save();   // only write flash on release
+    } else if (lv_slider_is_dragged(lv_event_get_target(e)) || code == LV_EVENT_PRESSED) {
+        display_set_brightness(level);
     }
 }
 
+static void bright_cb(lv_event_t *e) {
+    DisplayPage &p = *(DisplayPage *)lv_event_get_user_data(e);
+    int step = lv_slider_get_value(p.sldBright);
+    lv_label_set_text_fmt(p.lblBright, "Brightness  %d%%", step * BRIGHT_STEP_PCT);
+    p.set->brightness = step_to_level(step);
+    preview_level(e, p.set->brightness);
+}
+
+static void dim_level_cb(lv_event_t *e) {
+    DisplayPage &p = *(DisplayPage *)lv_event_get_user_data(e);
+    int step = lv_slider_get_value(p.sldDimLevel);
+    lv_label_set_text_fmt(p.lblDimLevel, "Dimmed  %d%%", step * BRIGHT_STEP_PCT);
+    p.set->dimBrightness = step_to_level(step);
+    preview_level(e, p.set->dimBrightness);
+}
+
 static void dim_cb(lv_event_t *e) {
-    uint16_t secs = DIM_STEPS[lv_slider_get_value(sldDim)];
-    lv_label_set_text_fmt(lblDim, "Auto-dim  %s", fmt_dim(secs).c_str());
-    settings.dimSecs = secs;
-    if (lv_event_get_code(e) == LV_EVENT_RELEASED) settings_save();
+    DisplayPage &p = *(DisplayPage *)lv_event_get_user_data(e);
+    uint16_t secs = DIM_STEPS[lv_slider_get_value(p.sldDim)];
+    lv_label_set_text_fmt(p.lblDim, "Auto-dim  %s", fmt_dim(secs).c_str());
+    p.set->dimSecs = secs;
+    if (let_go(lv_event_get_code(e))) settings_save();
 }
 
 static void off_cb(lv_event_t *e) {
-    uint16_t mins = OFF_STEPS[lv_slider_get_value(sldOff)];
-    if (mins == 0) lv_label_set_text(lblOff, "Power off  never");
-    else if (mins < 60) lv_label_set_text_fmt(lblOff, "Power off  %d min", mins);
-    else lv_label_set_text_fmt(lblOff, "Power off  %d h", mins / 60);
-    settings.offMins = mins;
-    if (lv_event_get_code(e) == LV_EVENT_RELEASED) settings_save();
+    DisplayPage &p = *(DisplayPage *)lv_event_get_user_data(e);
+    uint16_t mins = OFF_STEPS[lv_slider_get_value(p.sldOff)];
+    if (mins == 0) lv_label_set_text(p.lblOff, "Power off  never");
+    else if (mins < 60) lv_label_set_text_fmt(p.lblOff, "Power off  %d min", mins);
+    else lv_label_set_text_fmt(p.lblOff, "Power off  %d h", mins / 60);
+    p.set->offMins = mins;
+    if (let_go(lv_event_get_code(e))) settings_save();
 }
 
 static lv_obj_t *make_slider(lv_obj_t *parent, lv_coord_t y, lv_color_t color) {
@@ -768,60 +782,46 @@ static lv_obj_t *make_slider(lv_obj_t *parent, lv_coord_t y, lv_color_t color) {
     return s;
 }
 
-static void build_settings(lv_obj_t *t) {
+static void make_setting(lv_obj_t *t, lv_coord_t y, lv_color_t color, int lo, int hi, int value,
+                              lv_event_cb_t cb, DisplayPage &p, lv_obj_t *&label, lv_obj_t *&slider) {
+    label = make_label(t, &lv_font_montserrat_20, COL_TEXT);
+    lv_obj_align(label, LV_ALIGN_CENTER, 0, y);
+    slider = make_slider(t, y + 30, color);
+    lv_slider_set_range(slider, lo, hi);
+    lv_slider_set_value(slider, value, LV_ANIM_OFF);
+    for (lv_event_code_t c : {LV_EVENT_VALUE_CHANGED, LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+        lv_obj_add_event_cb(slider, cb, c, &p);
+    lv_event_send(slider, LV_EVENT_VALUE_CHANGED, NULL);   // writes the label
+}
+
+static int step_at(const uint16_t *steps, int n, uint16_t value) {   // the last one not above it
+    int at = 0;
+    for (int i = 0; i < n; i++)
+        if (steps[i] <= value) at = i;
+    return at;
+}
+
+static void build_display(lv_obj_t *t, PowerSource source) {
+    DisplayPage &p = displayPages[source];
+    p.set = &settings.display[source];
+    const DisplaySettings d = *p.set;
+
     lv_obj_t *cap = make_label(t, &lv_font_montserrat_16, COL_MUTED);
-    lv_label_set_text(cap, "SETTINGS");
+    lv_label_set_text(cap, source == ON_BATTERY ? LV_SYMBOL_BATTERY_3 " ON BATTERY" : LV_SYMBOL_CHARGE " PLUGGED IN");
     lv_obj_align(cap, LV_ALIGN_TOP_MID, 0, 46);
 
-    lblBright = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_align(lblBright, LV_ALIGN_CENTER, 0, -133);
-    sldBright = make_slider(t, -103, COL_ACCENT);
-    lv_slider_set_range(sldBright, 1, BRIGHT_STEPS);
-    lv_slider_set_value(sldBright, level_to_step(settings.brightness), LV_ANIM_OFF);
-    lv_obj_add_event_cb(sldBright, bright_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_add_event_cb(sldBright, bright_cb, LV_EVENT_RELEASED, NULL);
-
-    lblDimLevel = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_align(lblDimLevel, LV_ALIGN_CENTER, 0, -67);
-    sldDimLevel = make_slider(t, -37, COL_MUTED);
-    lv_slider_set_range(sldDimLevel, 1, BRIGHT_STEPS);
-    lv_slider_set_value(sldDimLevel, level_to_step(settings.dimBrightness), LV_ANIM_OFF);
-    lv_obj_add_event_cb(sldDimLevel, dim_level_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_add_event_cb(sldDimLevel, dim_level_cb, LV_EVENT_PRESSED, NULL);
-    lv_obj_add_event_cb(sldDimLevel, dim_level_cb, LV_EVENT_RELEASED, NULL);
-
-    lblDim = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_align(lblDim, LV_ALIGN_CENTER, 0, -1);
-    sldDim = make_slider(t, 29, COL_SOFT);
-    lv_slider_set_range(sldDim, 0, N_DIM_STEPS - 1);
-    int idx = 0;
-    for (int i = 0; i < N_DIM_STEPS; i++)
-        if (DIM_STEPS[i] <= settings.dimSecs) idx = i;
-    lv_slider_set_value(sldDim, idx, LV_ANIM_OFF);
-    lv_obj_add_event_cb(sldDim, dim_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_add_event_cb(sldDim, dim_cb, LV_EVENT_RELEASED, NULL);
-
-    lblOff = make_label(t, &lv_font_montserrat_20, COL_TEXT);
-    lv_obj_align(lblOff, LV_ALIGN_CENTER, 0, 65);
-    sldOff = make_slider(t, 95, COL_SOFT);
-    lv_slider_set_range(sldOff, 0, N_OFF_STEPS - 1);
-    idx = 0;
-    for (int i = 0; i < N_OFF_STEPS; i++)
-        if (OFF_STEPS[i] <= settings.offMins) idx = i;
-    lv_slider_set_value(sldOff, idx, LV_ANIM_OFF);
-    lv_obj_add_event_cb(sldOff, off_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_add_event_cb(sldOff, off_cb, LV_EVENT_RELEASED, NULL);
+    make_setting(t, -133, COL_ACCENT, 1, BRIGHT_STEPS, level_to_step(d.brightness), bright_cb, p, p.lblBright, p.sldBright);
+    make_setting(t, -67, COL_MUTED, 1, BRIGHT_STEPS, level_to_step(d.dimBrightness), dim_level_cb, p, p.lblDimLevel, p.sldDimLevel);
+    make_setting(t, -1, COL_SOFT, 0, N_DIM_STEPS - 1, step_at(DIM_STEPS, N_DIM_STEPS, d.dimSecs), dim_cb, p, p.lblDim, p.sldDim);
+    make_setting(t, 65, COL_SOFT, 0, N_OFF_STEPS - 1, step_at(OFF_STEPS, N_OFF_STEPS, d.offMins), off_cb, p, p.lblOff, p.sldOff);
 
     lv_obj_t *hint = make_label(t, &lv_font_montserrat_14, COL_MUTED);
     lv_label_set_text(hint, "Swipe for more pages\nPress BOOT to go back");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -50);
-
-    // Populate the labels (dim-level first: its handler must not leave the panel dimmed).
-    lv_event_send(sldDimLevel, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_event_send(sldBright, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_event_send(sldDim, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_event_send(sldOff, LV_EVENT_VALUE_CHANGED, NULL);
 }
+
+static void build_on_battery(lv_obj_t *t) { build_display(t, ON_BATTERY); }
+static void build_plugged_in(lv_obj_t *t) { build_display(t, PLUGGED_IN); }
 
 static void set_trash_label(lv_obj_t *btn, bool armed) {
     lv_obj_t *l = lv_obj_get_child(btn, 0);
@@ -1004,7 +1004,7 @@ void ui_init() {
     tv = lv_tileview_create(scr);
     lv_obj_set_style_bg_color(tv, COL_BG, 0);
     lv_obj_set_scrollbar_mode(tv, LV_SCROLLBAR_MODE_OFF);
-    void (*const build[])(lv_obj_t *) = {build_settings, build_sound, build_wifi, build_battery, build_info, build_reset};
+    void (*const build[])(lv_obj_t *) = {build_on_battery, build_plugged_in, build_sound, build_wifi, build_battery, build_info, build_reset};
     const int n = FIRST_SETTINGS_TILE + sizeof(build) / sizeof(build[0]);
     for (int i = 0; i < n; i++) {
         // Doors and settings are separate runs of pages: no swipe crosses between them.

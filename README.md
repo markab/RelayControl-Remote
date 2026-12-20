@@ -40,7 +40,7 @@ The remote's Wi‑Fi must be able to reach the controllers on port 80. If they a
 
 ## Using it
 
-One page per door, then one for both at once. Swipe sideways to move between them. Double-click BOOT, the small button, for the Settings, Sound, Wi‑Fi, Battery, Device and Factory reset pages; press it once to go back. Swiping never moves between doors and settings.
+One page per door, then one for both at once. Swipe sideways to move between them. Double-click BOOT, the small button, for the On battery, Plugged in, Sound, Wi‑Fi, Battery, Device and Factory reset pages; press it once to go back. Swiping never moves between doors and settings.
 
 - **Open** and **Close:** press and hold for a second, until the ring around the edge fills: clockwise to open, anticlockwise to close. Letting go, sliding off or swiping cancels it.
 - **Stop:** a tap.
@@ -58,9 +58,16 @@ One page per door, then one for both at once. Swipe sideways to move between the
 | BOOT held 3 s | Open the setup hotspot |
 | Touch or BOOT while off or dimmed | Only wakes it |
 
-After 15 seconds without use the screen dims but stays on, and the doors stay live. Set how dim, and how soon, on the Settings page.
+After a while without use the screen dims but stays on, and the doors stay live. Later the remote says goodbye and powers off; press PWR to start it again. How bright, how dim and how soon are set separately for battery and USB power, on the **On battery** and **Plugged in** pages:
 
-On battery the remote says goodbye and powers off after 1 minute without use, or 5 while the setup hotspot is open; press PWR to start it again. Change the time, or turn this off, with **Power off** on the Settings page. A shorter time makes the battery last longer.
+| | On battery | Plugged in |
+|---|---|---|
+| Brightness | 50% | 50% |
+| Dimmed | 20% | 20% |
+| Auto-dim | 15 seconds | 30 seconds |
+| Power off | 1 minute | 15 minutes |
+
+These are the settings it starts with. With the setup hotspot open it waits at least 5 minutes before powering off. A shorter time makes the battery last longer.
 
 To save battery without powering off, tap PWR: the screen and Wi‑Fi go off. After waking, the buttons appear once the remote has rejoined Wi‑Fi and heard from the door.
 
