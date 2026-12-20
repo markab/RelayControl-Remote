@@ -58,9 +58,9 @@ One page per door, then one for both at once. Swipe sideways to move between the
 | BOOT held 3 s | Open the setup hotspot |
 | Touch or BOOT while off or dimmed | Only wakes it |
 
-When idle the screen dims but stays on, and the doors stay live. Set how dim, and how soon, on the Settings page.
+After 15 seconds without use the screen dims but stays on, and the doors stay live. Set how dim, and how soon, on the Settings page.
 
-On battery the remote says goodbye and powers off after 30 minutes without use; press PWR to start it again. Change the time, or turn this off, with **Power off** on the Settings page. A shorter time makes the battery last longer.
+On battery the remote says goodbye and powers off after 1 minute without use, or 5 while the setup hotspot is open; press PWR to start it again. Change the time, or turn this off, with **Power off** on the Settings page. A shorter time makes the battery last longer.
 
 To save battery without powering off, tap PWR: the screen and Wi‑Fi go off. After waking, the buttons appear once the remote has rejoined Wi‑Fi and heard from the door.
 

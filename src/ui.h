@@ -10,7 +10,7 @@ void ui_show_settings();                   // can't be reached by swiping from t
 bool ui_in_settings();
 void ui_show_hold_to_off(uint32_t heldMs, uint32_t totalMs);  // PWR held: a filling ring
 void ui_hide_hold_to_off();
-void ui_play_shutdown();                   // blocking, about 1 s
+void ui_play_shutdown();                   // blocking, about 2.5 s
 void ui_play_boot();                       // blocking, about 1 s
 bool ui_take_reset();                      // once, after the factory reset button was held
 void ui_play_notice(const char *text, uint32_t ms);   // blocking, over everything; stays up after

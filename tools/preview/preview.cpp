@@ -21,7 +21,7 @@ static DoorInfo door[DOOR_COUNT];
 static std::vector<std::pair<int, rc_door_cmd_t>> sent;
 
 EspShim ESP;
-Settings settings = {"GMT0", 180, 25, true, 60, 30, 30, "Colin's"};
+Settings settings = {"GMT0", 128, 51, true, 50, 15, 1, "Colin's"}   /* as src/settings.cpp starts */;
 uint32_t millis() { return now_ms; }
 extern "C" uint32_t preview_tick(void) { return now_ms; }
 static void (*during)(void);          // called once, part-way through an animation
@@ -408,11 +408,23 @@ int main(int argc, char **argv) {
     set(0, LINK_UNSUPPORTED, RC_DOOR_OPEN, 100, false); run(1000); save("unsupported");
     set(0, LINK_NOT_SET_UP, RC_DOOR_CLOSED, 0, false); strcpy(door[0].name, "Door 1"); run(1000); save("not-set-up");
     set(0, LINK_OK, RC_DOOR_CLOSED, 0); strcpy(door[0].name, "The Extremely Long Garage Name"); run(1000); save("long-name");
+    for (const char *n : {"Right Garage Door", "Workshop Roller Shutter", "Back Garden Workshop Door"}) {
+        strcpy(door[0].name, n); run(200);
+        lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_scr_act(), 0), 0), 1);
+        CHECK(!strcmp(lv_label_get_text(l), n));
+        CHECK(lv_obj_get_height(l) == lv_font_get_line_height(lv_obj_get_style_text_font(l, 0)));   // on one line
+    }
+    save("one-line-name");
+    set(0, LINK_OK, RC_DOOR_STOPPED, 50); door[0].snap.status.obstruction = true; run(1000);
+    press(BX - 88, BY); run(900); save("one-line-raised"); lift(); run(100);
+    set(0, LINK_OK, RC_DOOR_CLOSED, 0); strcpy(door[0].name, "The Extremely Long Garage Name");
     strcpy(door[1].name, "Workshop Roller Shutter");
     set(1, LINK_OK, RC_DOOR_OPENING, 42); run(100);
     lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), BOTH, 0, LV_ANIM_OFF); run(1000); save("both-long-names");
     lv_obj_set_tile_id(lv_obj_get_child(lv_scr_act(), 0), 0, 0, LV_ANIM_OFF); run(1000);
     ui_flash_message("No reply: check the door"); save("message");
+    run(3000);
+    ui_flash_message("Door 1: that address isn't valid\nDoor 2: that isn't an access code"); save("message-long");
     run(3000);
     lv_obj_t *tv = lv_obj_get_child(lv_scr_act(), 0);
     const char *names[] = {"settings", "sound", "wifi", "battery", "device", "reset"};
@@ -422,6 +434,8 @@ int main(int argc, char **argv) {
     during = [] { save("start"); };
     ui_play_boot();
     CHECK(!during);
+    settings.name = "Grandmother Margaret"; during = [] { save("start-long-name"); }; ui_play_boot();
+    during = [] { save("goodbye-closing"); };
     ui_play_shutdown(); save("goodbye");
     ui_play_notice("Erased. Restarting", 100); save("reset-done");
     ui_play_notice("Not everything could be erased. Reinstall over USB with Erase device ticked", 100); save("reset-failed");

@@ -338,19 +338,27 @@ static void set_raised(DoorFace &f, bool raised) {
     for (lv_obj_t *o : {f.garage.frame, f.title, f.name}) lv_obj_set_y(o, lv_obj_get_style_y(o, 0) + by);
 }
 
-// The door's name, just above its picture: wrapped to show every word, and smaller if that
-// is what it takes.
+// The door's name, just above its picture. On the door's own page it is kept to one line if
+// any size allows; otherwise it wraps to show every word, smaller if that is what it takes.
 static void set_name(DoorFace &f, const char *name) {
     if (strcmp(lv_label_get_text(f.name), name) == 0) return;
     static const lv_font_t *const LARGE[] = {&lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_20};
     static const lv_font_t *const SMALL[] = {&lv_font_montserrat_22, &lv_font_montserrat_18, &lv_font_montserrat_16};
-    const lv_coord_t width = f.small ? 152 : 236, height = f.small ? 56 : 68;
+    lv_coord_t width = 0, height = 0;
     lv_point_t size;
-    for (const lv_font_t *font : f.small ? SMALL : LARGE) {
-        lv_obj_set_style_text_font(f.name, font, 0);
-        lv_txt_get_size(&size, name, font, 0, 0, width, LV_TEXT_FLAG_NONE);
-        if (size.y <= height) break;
-    }
+    auto fits = [&](lv_coord_t w, int lines, lv_coord_t h) {
+        width = w;
+        for (const lv_font_t *font : f.small ? SMALL : LARGE) {
+            height = lines == 1 ? lv_font_get_line_height(font) : h;
+            lv_obj_set_style_text_font(f.name, font, 0);
+            lv_txt_get_size(&size, name, font, 0, 0, w, LV_TEXT_FLAG_NONE);
+            if (size.y <= height) return true;
+        }
+        return false;
+    };
+    // 310 is what the round screen has inside the hold ring at one line's height, less for two.
+    if (f.small) fits(152, 2, 56);
+    else if (!fits(310, 1, 0)) fits(236, 2, 68);
     lv_obj_set_size(f.name, width, min<lv_coord_t>(size.y, height));
     lv_label_set_text(f.name, name);
     lv_obj_align_to(f.name, f.garage.frame, LV_ALIGN_OUT_TOP_MID, 0, -6);
@@ -1009,7 +1017,7 @@ void ui_init() {
     lv_obj_set_style_pad_hor(toast, 18, 0);
     lv_obj_set_style_pad_ver(toast, 10, 0);
     lv_obj_set_style_radius(toast, 22, 0);
-    lv_obj_align(toast, LV_ALIGN_CENTER, 0, 146);
+    lv_obj_align(toast, LV_ALIGN_TOP_MID, 0, 56);   // as high as the round edge lets a line be
     lv_obj_add_flag(toast, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -1154,12 +1162,12 @@ static void power_layer_delete() {
     powerLayer = powerLabel = nullptr;
 }
 
-static void power_layer_create(const char *text) {
+static void power_layer_create(const char *text, const lv_font_t *font = &lv_font_montserrat_20) {
     power_layer_delete();
     powerLayer = make_layer();
     powerGarage = make_garage(powerLayer, 170, 118);
     lv_obj_align(powerGarage.frame, LV_ALIGN_CENTER, 0, -40);
-    powerLabel = make_label(powerLayer, &lv_font_montserrat_20, COL_TEXT);
+    powerLabel = make_label(powerLayer, font, COL_TEXT);
     lv_label_set_long_mode(powerLabel, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(powerLabel, 380);
     lv_label_set_text(powerLabel, text);
@@ -1188,10 +1196,10 @@ void ui_show_hold_to_off(uint32_t heldMs, uint32_t totalMs) {
 void ui_hide_hold_to_off() { power_layer_delete(); }
 
 void ui_play_shutdown() {
-    power_layer_create("Goodbye");
+    power_layer_create("Goodbye", &lv_font_montserrat_32);
     garage_set(powerGarage, 100);
-    run_anim(&powerGarage, anim_garage_cb, 100, 0, 800);
-    pump_ui(1100);
+    run_anim(&powerGarage, anim_garage_cb, 100, 0, 1500);
+    pump_ui(2500);   // long enough to notice when it powers off by itself
 }
 
 void ui_play_notice(const char *text, uint32_t ms) {
@@ -1200,7 +1208,8 @@ void ui_play_notice(const char *text, uint32_t ms) {
 }
 
 void ui_play_boot() {
-    power_layer_create(settings.name.isEmpty() ? "Door Remote" : (settings.name + " Door Remote").c_str());
+    power_layer_create(settings.name.isEmpty() ? "Door Remote" : (settings.name + " Door Remote").c_str(),
+                       &lv_font_montserrat_32);
     run_anim(&powerGarage, anim_garage_cb, 0, 100, 900);
     pump_ui(1100);
     power_layer_delete();

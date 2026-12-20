@@ -30,6 +30,7 @@
 
 static const uint16_t LOW_BATT_OFF_MV = 3300;      // auto power-off threshold
 static const uint32_t BOOT_HOLD_MS = 3000;
+static const uint16_t SETUP_OFF_MINS = 5;          // at least, with the setup hotspot open
 
 static bool dimmed = false;
 static uint32_t lastButton = 0;   // either button, or USB plugged in or out
@@ -197,7 +198,10 @@ static void handle_auto_off() {
     // On USB there is no battery to save, and someone on the setup page is using the remote.
     if (power_battery().vbus || WiFi.softAPgetStationNum() > 0 || update_installing()) autoOff.used(now);
     autoOff.used(display_last_touch_ms());
-    if (!autoOff.due(now, settings.offMins)) return;
+    uint16_t mins = settings.offMins;
+    // Time to find the hotspot and join it: a new remote would be off again after a minute.
+    if (mins && mins < SETUP_OFF_MINS && net_status().mode == NET_AP_PORTAL) mins = SETUP_OFF_MINS;
+    if (!autoOff.due(now, mins)) return;
     Serial.println("[power] not used for a while: off");
     shutdown_now(true);
 }
